@@ -1,8 +1,10 @@
 import { test, expect } from "bun:test";
 import { readFile } from "node:fs/promises";
 
-const source = (await readFile(new URL("../defaults/mods/agents/main.js", import.meta.url), "utf8"))
-  .replace(/^import .*;\n/gm, "").replace("export default class Agents", "class Agents");
+// The mod and the modules it imports, in one scope: their imports and exports dropped.
+const modules = await Promise.all(["util.js", "thread.js", "conversation.js", "main.js"]
+  .map((file) => readFile(new URL(`../defaults/mods/agents/${file}`, import.meta.url), "utf8")));
+const source = modules.join("\n").replace(/^import .*;\n/gm, "").replace(/^export (default )?/gm, "");
 
 function harness(pins: string[], globals: Record<string, unknown> = {}) {
   const data = new Map([["pins", JSON.stringify(pins)]]);
@@ -117,6 +119,30 @@ function element() {
 function textOf(node: any): string {
   return typeof node === "string" ? node : (node?.children ?? []).map(textOf).join(" ");
 }
+
+test("main routes a running helper to its conversation with the earlier round", async () => {
+  // Exercising the mod in isolation missed the sidebar changing to a different mod.
+  const layout = JSON.parse(await readFile(new URL("../defaults/layouts/main.json", import.meta.url), "utf8"));
+  const find = new Function("View", `${source}; return find;`)(class {});
+  expect(find(layout, "agents")?.content?.mod).toBe("agents");
+
+  const dialogs: any[] = [];
+  const { agents, writes } = harness([], {
+    div: element, svg: element, h_flex: element, openOverlay: (dialog: unknown) => dialogs.push(dialog),
+  });
+  agents.listed = new Map();
+  const labels = { "herdr.title": "Draw 1", "herdr.session": "draw-session" };
+  const child = { parent: "vm/t1", labels, program: { key: "antigravity" } };
+  agents.done = [{ ...child, address: "vm/t2", state: "finished" }];
+  const live = { ...child, address: "vm/t3", state: "live", status: "working" };
+  const row = agents.subRow({}, { t: live, lines: [] }, null, false, "Codex", Date.now());
+  row.node.click();
+  expect(writes).toEqual([]);
+  expect(dialogs).toHaveLength(1);
+  expect(dialogs[0].mod).toBe("agents");
+  expect(dialogs[0].props.thread.name).toBe("Draw 1");
+  expect(dialogs[0].props.thread.addresses).toEqual(["vm/t2", "vm/t3"]);
+});
 
 test("a failed agent check keeps cached launchable agents and shows an error instead of missing agents", async () => {
   const menuSource = (await readFile(new URL("../defaults/mods/new-menu/main.js", import.meta.url), "utf8"))
