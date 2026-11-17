@@ -170,6 +170,54 @@ the highlighted line shows where it will land.
   When the shown space is on another machine, the peek's Keep button uses the
   nearest ancestor's space on the terminal's machine, or the first space there
   if no ancestor has a pane there. Keep is hidden if that machine has no space.
+  `terminals()` lists live terminals only; the `agents` mod shows the running
+  ones under their agent, always, each with how long it has been in its state
+  (working 12m), and gets finished ones from `hc ls --all --json`:
+  their agent's row counts them ("18 done", failures in red) while the core keeps
+  them. The count unfolds them, the newest five first (the rest, and Clear all, a
+  click further); clicking the row itself only goes to the agent. Hovering one
+  offers dismiss; shared `"agents.finished": false` hides them. A sub-agent shows
+  as its `herdr.title` label (what its parent called the task), else its name.
+  Clicking a done one opens its conversation:
+  each round's request, its work folded into one line ("Worked 3m 12s · 14 steps ·
+  41.2k tokens": inside, each step it took, its terminal output a click further)
+  and its answer as Markdown; a step cut to one line unfolds on a click. Each
+  round names the model and effort it ran with, and its request is a quoted block
+  of selectable Markdown, its first lines shown until Show all. Copy request and
+  Copy answer copy them as Markdown, Copy output what a working one printed. A codex, Kimi
+  Code or Antigravity (agy) sub-agent still working opens the same window: its request, how long and
+  how far it is (from its log), what it is doing now, and what it prints as it
+  prints it, read from its terminal every second as selectable text that follows
+  the newest line; scrolling up, dragging its scroll bar or pressing in it to
+  select holds it still (↓ Latest or End follows again). The window
+  only reads: no key reaches the agent, which takes its requests from its
+  parent alone; a round that ends while it is open turns into its answer in
+  place. Any other running sub-agent, and one that needs the person, opens as
+  its terminal (`terminal.peek`), whose bar has Conversation for a codex,
+  Kimi Code or Antigravity one. Another mod opens a running sub-agent's conversation with
+  `openOverlay({ mod: "agents", kind: "dialog", width: 0.8, height: 0.8, props: {
+  conversation: "<address>" } })`. A follow-up
+  under the same `--name` and parent, or with the same `herdr.session` label, is
+  the next round of the same conversation. Each round comes from the run's labels
+  `herdr.request=<file>`, `herdr.answer=<file>` (absolute paths) and
+  `herdr.session=<session id>`, else from the agent's own session log on the
+  machine the run was on, which holds everything: codex's (`$CODEX_HOME` or
+  `~/.codex`, `sessions/`) and Kimi Code's (`$KIMI_CODE_HOME` or `~/.kimi-code`,
+  `sessions/`). The log is the session whose id is on the command line (as in
+  `codex exec resume <id>`, `kimi -S <id>`, also as a wrapper script's argument),
+  else the one in the run's folder with a turn that began while the run was alive;
+  a wrapper script is fine, and so is a prompt on stdin. Antigravity's own store
+  can't be read: an agy run is read from the events `agy -p ... --output-format
+  stream-json` printed, saved to a file of the run's own, named by its label
+  `herdr.events=<file>`, else `events.jsonl` beside its request or answer file,
+  else `REPORT.events` of a `run-reviewer.sh agy WORKSPACE BRIEF REPORT [SESSION]`
+  command line (whose BRIEF is then its request). Without a log a round shows
+  the request from the command line and the last 1000 lines of output, and a line
+  saying why no log was found. Asking a reviewer:
+  `hc run --name reviewer -- codex exec -s workspace-write -o $PWD/.review/ans-1.md "$(cat .review/req-1.md)"`;
+  a follow-up, under the same name:
+  `codex exec -s workspace-write resume <session id> -o <answer file> "<question>"`
+  (codex takes `-s` and `--color` before `resume`, not after).
   Ctrl-click (Cmd-click on macOS) a live terminal address in terminal text to
   peek at it. Bare addresses refer to the machine of the terminal showing them;
   use `machine/address` for another machine. Names and non-live addresses aren't links.
@@ -185,25 +233,24 @@ Each file is one whole window. `layout.switch` (`ctrl-shift-l`) cycles
 through them, `layout.switch {name}` picks one; `shared("layout")` is the
 shown one's name. The default is `main` ("Herdr"). Its active tab joins
 the terminal surface, with Files and Changes beside the panes when open.
-`sheet-side` groups spaces by machine and shows agents and their helpers.
+`sheet-side` groups spaces by machine. The Agents block uses the `agents`
+mod for live and finished sub-agent conversations, including follow-ups.
 `sheet-tabs` shows tabs, opens the new-tab menu and remembers the Files or
 Changes panel per space. The welcome sets which panels are available in
 shared `"workspace.panels"`. `sheet-pane` draws pane headers. There is no
-status row; the agent count sits in the Agents heading (with how many need
-you when agents are grouped by space), and pane headers
+status row. The Agents menu controls grouping and finished sub-agents. Pane headers
 show their folder's git branch.
 
 Under Settings > Look, Pane gaps sets the space between split panes
 (off, 4, 8 or 12), and Sidebar button chooses whether the button folds
 the sidebar to a rail or hides it. Space marks shows each space as a
 color dot or as a colored square with its first letter or leading emoji,
-also on the rail. Helpers sets whether an agent's helpers start shown or
-folded; a person's own fold per agent is kept across restarts, and a
-helper that needs you always shows. These choices are saved under
+also on the rail. The Helpers setting applies to layouts that use the
+`sheet-side` agents list. In this build, `main` always shows running
+helpers in the expanded sidebar. These choices are saved under
 `settings.json`'s `layouts.main` as `pane_gaps`, `sidebar_button`,
 `space_marks` and `helpers`. The sidebar remembers its size, and machine
-groups remember their folds. The Idle section remembers whether it is
-open. Other agent groups fold for the current session.
+groups remember their folds. Agent groups fold for the current session.
 
 Herdr also ships `terminals` ("Terminals", with tabs in the title bar and
 a space picker) and `win98` ("Herdr 98", a desktop in the `win98` mod).
