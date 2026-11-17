@@ -3005,6 +3005,7 @@ dependencies = [
  "image",
  "itertools 0.14.0",
  "js-sys",
+ "libc",
  "log",
  "parking_lot",
  "profiling",
