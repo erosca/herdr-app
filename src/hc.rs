@@ -559,9 +559,10 @@ impl Core {
         self.hello["features"].as_array().is_some_and(|features| features.iter().any(|f| f == "size_control"))
     }
 
-    pub fn attach(&self, terminal: &str, cols: u16, rows: u16, display: Value, resumed: bool) -> Result<Attached> {
+    /// `history`: how many lines of the terminal's history the core sends first.
+    pub fn attach(&self, terminal: &str, cols: u16, rows: u16, history: usize, display: Value, resumed: bool) -> Result<Attached> {
         let size_control = self.supports_size_control();
-        let mut params = json!({"terminal": terminal, "cols": cols, "rows": rows, "history": 2000, "display": display});
+        let mut params = json!({"terminal": terminal, "cols": cols, "rows": rows, "history": history, "display": display});
         if size_control {
             params["size_control"] = true.into();
             params["resumed"] = resumed.into();
@@ -914,7 +915,7 @@ mod tests {
             reply(second, 8, b"fitted grid");
             assert_eq!(frames.recv_timeout(Duration::from_secs(1)).unwrap(), encode(7, CLOSE, &[]));
         });
-        let attached = core.attach("older/t1", 120, 40, json!({}), true).unwrap();
+        let attached = core.attach("older/t1", 120, 40, 2000, json!({}), true).unwrap();
         assert!(!attached.size_control);
         assert_eq!(attached.channel, 8);
         assert!(matches!(attached.stream.try_recv(), Ok(Stream::Data(bytes)) if bytes == b"fitted grid"));
@@ -960,8 +961,8 @@ mod tests {
         );
         let result = core.call("terminal.run", json!({"argv": ["sh", "-c", program]})).unwrap();
         let t = result["address"].as_str().unwrap();
-        let idle = core.attach(t, 80, 24, json!({}), false).unwrap();
-        let leader = core.attach(t, 100, 30, json!({}), false).unwrap();
+        let idle = core.attach(t, 80, 24, 2000, json!({}), false).unwrap();
+        let leader = core.attach(t, 100, 30, 2000, json!({}), false).unwrap();
         let capable = core.routes.lock().unwrap().automatic_input.contains(&idle.channel);
         let mut idle_vt = crate::vt::Vt::new(80, 24);
         let mut leader_vt = crate::vt::Vt::new(100, 30);
