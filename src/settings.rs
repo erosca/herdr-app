@@ -420,6 +420,10 @@ pub struct Person {
     /// do) instead of going on the theme's selection color.
     #[serde(skip_serializing_if = "is_false")]
     pub invert_selection: bool,
+    /// Bold terminal text in the first eight palette colors takes their bright
+    /// counterparts (VTE's "Show bold text in bright colors").
+    #[serde(skip_serializing_if = "is_false")]
+    pub bold_is_bright: bool,
     /// macOS Option sends Alt shortcuts, or follows the keyboard layout.
     #[serde(skip_serializing_if = "OptionAsAlt::is_auto")]
     pub option_as_alt: OptionAsAlt,
@@ -515,6 +519,7 @@ impl Default for Person {
             pane_scrollbars: true,
             minimum_contrast: 1.0,
             invert_selection: false,
+            bold_is_bright: false,
             option_as_alt: OptionAsAlt::Auto,
             appearance: Appearance::System,
             updates: UpdateMode::Auto,
@@ -581,6 +586,7 @@ pub struct Settings {
     pub copy_on_select: bool,
     pub minimum_contrast: f32,
     pub invert_selection: bool,
+    pub bold_is_bright: bool,
     pub option_as_alt: OptionAsAlt,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wsl: Option<String>,
@@ -633,6 +639,7 @@ impl Default for Settings {
             copy_on_select: true,
             minimum_contrast: 1.0,
             invert_selection: false,
+            bold_is_bright: false,
             option_as_alt: OptionAsAlt::Auto,
             wsl: crate::wsl::active().map(str::to_owned),
             sounds: Sounds::default(),
@@ -681,6 +688,7 @@ impl Settings {
             copy_on_select: person.copy_on_select,
             minimum_contrast: person.minimum_contrast,
             invert_selection: person.invert_selection,
+            bold_is_bright: person.bold_is_bright,
             option_as_alt: person.option_as_alt,
             wsl: d.wsl,
         }
@@ -1338,6 +1346,16 @@ mod tests {
     }
 
     #[test]
+    fn bold_is_bright_is_off_by_default_and_left_out_of_settings_json() {
+        assert!(!serde_json::from_str::<Person>("{}").unwrap().bold_is_bright);
+        assert!(!Settings::default().bold_is_bright);
+        assert!(serde_json::to_value(Person::default()).unwrap().get("bold_is_bright").is_none());
+        let person: Person = serde_json::from_value(serde_json::json!({"bold_is_bright": true})).unwrap();
+        assert!(Settings::compose(&person, &crate::layout::Look::default(), true).bold_is_bright);
+        assert_eq!(serde_json::to_value(person).unwrap()["bold_is_bright"], serde_json::json!(true));
+    }
+
+    #[test]
     fn program_clipboard_writes_default_on_and_can_be_disabled() {
         let default: Person = serde_json::from_str("{}").unwrap();
         assert!(default.clipboard_write);
@@ -1381,7 +1399,7 @@ mod tests {
     /// settings.json key.
     #[test]
     fn the_guide_explains_every_setting() {
-        let all = Person { core: Some(String::new()), wsl: Some(String::new()), font: Some(String::new()), font_size: Some(1.0), font_weight: Some(400), font_weight_bold: Some(700), ui_font: Some(String::new()), telemetry: false, clipboard_write: false, copy_on_select: false, invert_selection: true, appearance: Appearance::Light, updates: UpdateMode::Off, notifications: NotificationDelivery::System, theme: Some(crate::layout::ThemeChoice::One(String::new())), colors: [("text".into(), String::new())].into(), layouts: serde_json::json!({"example":{"compact":true}}), ..Person::default() };
+        let all = Person { core: Some(String::new()), wsl: Some(String::new()), font: Some(String::new()), font_size: Some(1.0), font_weight: Some(400), font_weight_bold: Some(700), ui_font: Some(String::new()), telemetry: false, clipboard_write: false, copy_on_select: false, invert_selection: true, bold_is_bright: true, appearance: Appearance::Light, updates: UpdateMode::Off, notifications: NotificationDelivery::System, theme: Some(crate::layout::ThemeChoice::One(String::new())), colors: [("text".into(), String::new())].into(), layouts: serde_json::json!({"example":{"compact":true}}), ..Person::default() };
         let keys: Vec<String> = serde_json::to_value(&all).unwrap().as_object().unwrap().keys().cloned().collect();
         let guide = include_str!("../defaults/AGENTS.md");
         let section = guide.split("## The person").nth(1).and_then(|s| s.split("\n## ").next()).unwrap_or_default();
