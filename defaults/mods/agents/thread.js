@@ -74,14 +74,19 @@ function sessionFromArgv(argv, agent) {
   return (ID[agent] && words(argv).find((a) => ID[agent].test(a))) || null;
 }
 
+// The compact hc list has names but no labels. Codex Relay uses a stable,
+// random terminal name per worker. Only group parentless runs on the same core.
+export const relayName = (k) => /^r-(?:[a-f0-9]{30}(?:[a-f0-9]{2})?|[a-f0-9]{27}-[2-5])$/.test(k.name ?? "");
+const ownerOf = (k) => k.parent || (relayName(k) ? "relay:" + k.address.split("/").slice(0, -1).join("/") : null);
+
 // What ties runs into one conversation: the same parent and name (a follow-up reuses
 // the name), or the same session. A run with neither name nor session stands alone.
 function threadKeys(k) {
   const keys = [];
   const name = k.name || k.template;
-  if (name) keys.push(`${k.parent}\u0000n\u0000${name}`);
+  if (name) keys.push(`${ownerOf(k)}\u0000n\u0000${name}`);
   const session = label(k, "herdr.session");
-  if (session) keys.push(`${k.parent}\u0000s\u0000${session}`);
+  if (session) keys.push(`${ownerOf(k)}\u0000s\u0000${session}`);
   return keys.length ? keys : [`a\u0000${k.address}`];
 }
 
@@ -120,7 +125,7 @@ export function groupThreads(runs) {
 /** What the conversation window needs to find a thread's runs again: { parent, names, sessions, addresses }. */
 export function threadOf(runs) {
   return {
-    parent: runs[0]?.parent ?? null,
+    parent: runs.length ? ownerOf(runs[0]) : null,
     names: uniq(runs.map((k) => k.name || k.template)),
     sessions: uniq(runs.map((k) => label(k, "herdr.session"))),
     addresses: runs.map((k) => k.address),
@@ -129,7 +134,7 @@ export function threadOf(runs) {
 
 export function belongs(th, k) {
   if (th.addresses?.includes(k.address)) return true;
-  if (!k.parent || k.parent !== th.parent) return false;
+  if (!th.parent || ownerOf(k) !== th.parent) return false;
   const name = k.name || k.template;
   const session = label(k, "herdr.session");
   return Boolean((name && th.names?.includes(name)) || (session && th.sessions?.includes(session)));

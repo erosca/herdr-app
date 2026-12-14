@@ -312,3 +312,82 @@ test("a title that opens with a bracket keeps it; each agent's own prefix still 
   ];
   for (const [raw, shown] of titles) expect(clean(raw)).toBe(shown);
 });
+
+function relaySidebar(sort: string) {
+  const name = "r-" + "7".repeat(30);
+  const agent = { address: "vm/t1", pane: "p1", tab: "tab1", space: "s1", space_name: "Project",
+    program: { name: "Codex", key: "codex", agent: true }, title: "Main", status: "working", seq: 1 };
+  const worker = (address: string, parent: string | null, title: string) => ({
+    address, parent, name, state: "live", status: "working", argv: ["run-reviewer.sh", "agy"],
+    labels: { "herdr.title": title, "herdr.request": "/tmp/request", "relay.host": "codex" },
+  });
+  const panels = [agent];
+  const live = [worker("vm/t2", "vm/t1", "Attached"), worker("vm/t3", "vm/t99", "Lost parent"),
+    worker("vm/t4", null, "Independent")];
+  const opened: any[] = [];
+  const order: any[] = [];
+  const { agents } = harness([], {
+    agents: () => panels, terminals: () => live, panes: () => [], focused: () => null,
+    spaces: () => [], shared: (k: string) => k === "agents.sort" ? sort : true,
+    layout: () => ({ id: "sidebar", size: { px: 268 } }), theme: () => ({}),
+    setAgentOrder: (ids: string[]) => order.push(ids), openOverlay: (v: any) => opened.push(v),
+    div: element, v_flex: element, h_flex: element, svg: element, image: element,
+  });
+  const rows = () => {
+    const nodes = new Map<string, any>();
+    const walk = (n: any) => {
+      if (n?.id) {
+        expect(nodes.has(n.id)).toBeFalse();
+        nodes.set(n.id, n);
+      }
+      (n?.children ?? []).forEach(walk);
+    };
+    walk(agents.render({}).node);
+    return nodes;
+  };
+  return { agents, panels, live, rows, order, opened, worker };
+}
+
+for (const sort of ["priority", "grouped"]) test(sort + ": Relay shows each live worker once and opens a parentless conversation", () => {
+  const { panels, live, rows, order, opened, agents } = relaySidebar(sort);
+  const first = rows();
+  expect(order.at(-1)).toEqual(["vm/t1"]);
+  expect(textOf(first.get("relay-workers"))).toContain("Relay · Codex 2");
+  expect(textOf(first.get("sub-vm/t2"))).toContain("Attached");
+  expect(textOf(first.get("sub-vm/t3"))).toContain("Lost parent");
+  first.get("sub-vm/t4").click();
+  expect(opened[0].props.live[0].address).toBe("vm/t4");
+  expect(opened[0].props.thread.asker).toBe("Codex");
+  panels.length = 0;
+  expect(textOf(rows().get("relay-workers"))).toContain("Relay · Codex 3");
+  expect(order.at(-1)).toEqual([]);
+  agents.doneDirty = false;
+  live.pop();
+  rows();
+  expect(agents.doneDirty).toBeTrue();
+});
+
+test("finished Relay workers group follow-ups per machine, including legacy runs with a missing parent", async () => {
+  const { panels, live, rows, opened, agents, worker } = relaySidebar("priority");
+  panels.length = 0;
+  live.length = 0;
+  const old = worker("vm/t6", "vm/t99", "Old draw");
+  delete (old.labels as any)["relay.host"];
+  agents.done = [old, worker("vm/t7", null, "First"), worker("vm/t8", null, "Follow-up"),
+    worker("other/t9", null, "Separate"), { ...worker("t10", null, "Unrelated"), labels: {} }]
+    .map((k, i) => ({ ...k, state: "finished", created_ms: i, finished_ms: i + 1 }));
+  const folded = rows();
+  expect(textOf(folded.get("done-relay-workers"))).toContain("3 done");
+  folded.get("done-relay-workers").click({}, { notify() {} });
+  const result = rows();
+  expect(textOf(result.get("fin-vm/t6"))).toContain("Old draw");
+  expect(result.has("fin-t10")).toBeFalse();
+  expect(result.has("fin-vm/t7")).toBeFalse();
+  result.get("fin-vm/t8").click();
+  expect(opened[0].props.runs.map((r: any) => r.address)).toEqual(["vm/t7", "vm/t8"]);
+  const belongs = new Function("View", source + ";return belongs;")(class {});
+  expect(belongs(opened[0].props.thread, worker("other/t11", null, "Elsewhere"))).toBeFalse();
+  expect(belongs(opened[0].props.thread, worker("vm/t11", null, "Next"))).toBeTrue();
+  agents.dismiss(["vm/t7", "vm/t8"]);
+  expect(rows().has("fin-vm/t8")).toBeFalse();
+});

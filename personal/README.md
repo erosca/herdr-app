@@ -1,5 +1,21 @@
 # Personal setup (this fork only)
 
+## Try the Relay sidebar without rebuilding
+
+On the machine running the Herdr window, `python3 personal/relay-layout.py`
+installs a copy of the main layout with the updated Agents mod. Run
+`herdr-app do layout.switch --name relay` to show it. Switch back with
+`herdr-app do layout.switch --name main`. Both shipped files stay untouched.
+For a separate desktop, build a portable installer with
+`python3 personal/relay-layout.py --bundle relay-layout.pyz` and run
+`python3 relay-layout.pyz` there. The installer refuses to overwrite different
+personal files. A Herdr build from this branch includes the changes by default.
+
+Expand **Agents** and look under the Codex parent or **Relay · Codex**.
+Enable **Done sub-agents** in the sort menu, then click the done count to
+open a finished conversation. The history lasts while the core keeps the
+terminals. The fallback handles both local and remote terminal addresses.
+
 Not for upstream: keep `personal/` out of pull requests to herdrdev/herdr-app.
 
 This branch carries local patches (partial redraw for software rendering, the

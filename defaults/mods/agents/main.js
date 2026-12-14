@@ -13,7 +13,11 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, hc } from "herdr";
 import { icon, ending, clock, conversationOf, shownName } from "./util.js";
 import { initConversation, conversationView } from "./conversation.js";
-import { groupThreads, threadOf, belongs, fullRecord, agentOf } from "./thread.js";
+import { groupThreads, threadOf, belongs, fullRecord, agentOf, relayName } from "./thread.js";
+
+// A Codex UI can use a daemon started outside its tab. Older Relay runs
+// already have herdr.request and the same per-worker terminal name.
+const relayWorker = (k) => relayName(k) && (k.labels?.["relay.host"] === "codex" || Boolean(k.labels?.["herdr.request"]));
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -137,7 +141,7 @@ export default class Agents extends View {
         const list = JSON.parse(r.stdout).terminals ?? [];
         // The list's short form has no times, command line or labels: each finished
         // sub-agent's whole record is asked for once.
-        const finished = list.filter((k) => k.state === "finished" && k.parent);
+        const finished = list.filter((k) => k.state === "finished" && (k.parent || relayName(k)));
         const missing = finished.filter((k) => !this.records[k.address]);
         for (let i = 0; i < missing.length; i += 8) {
           for (const k of await Promise.all(missing.slice(i, i + 8).map(fullRecord))) {
@@ -180,7 +184,7 @@ export default class Agents extends View {
     let changed = false;
     const kids = new Set();
     for (const k of all) {
-      if (!k.parent || k.state !== "live") continue;
+      if (k.state !== "live" || (!k.parent && !relayWorker(k))) continue;
       kids.add(k.address);
       if (!k.program) continue;
       const name = k.name || k.template || k.program.name;
@@ -199,7 +203,7 @@ export default class Agents extends View {
   stampKids(all, now) {
     const kidAt = {};
     for (const k of all) {
-      if (!k.parent || k.state !== "live") continue;
+      if (k.state !== "live" || (!k.parent && !relayWorker(k))) continue;
       const s = kidStatus(k, this.listed);
       const was = this.kidAt?.[k.address];
       kidAt[k.address] = !was ? { s, at: k.status_ms ?? k.created_ms ?? now } : was.s !== s ? { s, at: now } : was;
@@ -211,12 +215,48 @@ export default class Agents extends View {
   // a follow-up under the same name joins its first run. Newest end first; one with any
   // run not dismissed shows whole.
   threadsOf(addr, subs) {
-    if (!showFinished()) return [];
     const owners = new Set([addr, ...subs.map((s) => s.t.address)]);
+    return this.finishedWhere((k) => owners.has(k.parent));
+  }
+
+  finishedWhere(matches) {
+    if (!showFinished()) return [];
     const end = (th) => th.runs[th.runs.length - 1].finished_ms ?? 0;
-    return groupThreads(this.done.filter((k) => owners.has(k.parent)))
+    return groupThreads(this.done.filter(matches))
       .filter((th) => th.runs.some((k) => !this.dismissed.has(k.address)))
       .sort((x, y) => end(y) - end(x));
+  }
+
+  doneRows(t, a, done, now, asker) {
+    const every = this.allDone.has(a.address);
+    const listed = every ? done : done.slice(0, DONE_SHOWN);
+    const names = done.map((th) => this.nameOf(th.runs[th.runs.length - 1]));
+    const repeated = (j) => names.indexOf(names[j]) !== names.lastIndexOf(names[j]);
+    return [...listed.map((th, j) => this.doneRow(t, th, ["├"], now, asker(th), repeated(j))),
+      this.doneFooter(t, a, done, every)];
+  }
+
+  // Only workers unreachable from an agent's tree get a fallback row. Keep
+  // terminal addresses, click targets and the pane navigation order intact.
+  relayRows(t, all, nested, shown, now) {
+    const missing = (k) => !nested.has(k.address) && !this.listed.has(k.address)
+      && !nested.has(k.parent) && !this.listed.has(k.parent) && relayWorker(k);
+    const live = all.filter((k) => k.state === "live" && missing(k));
+    const done = this.finishedWhere(missing);
+    if (!live.length && !done.length) return [];
+    const group = { address: "relay-workers" };
+    const open = done.length > 0 && this.openDone.has(group.address);
+    const rows = [h_flex().id(group.address).h(30).flex_none().px(8).gap(6).items_center()
+      .text_size(11).font_medium().text_color(t.dim).child("Relay · Codex")
+      .when(live.length > 0, (el) => el.child(String(live.length)))
+      .child(div().flex_1())
+      .when(done.length > 0, (el) => el.child(this.doneBadge(t, group, done, open)))];
+    for (const [i, k] of live.entries()) {
+      const lines = [i + 1 === live.length && !open ? "└" : "├"];
+      rows.push(this.subRow(t, { t: k, lines }, shown, false, "Codex", now));
+    }
+    if (open) rows.push(...this.doneRows(t, group, done, now, () => "Codex"));
+    return rows;
   }
 
   dismiss(addrs) {
@@ -572,14 +612,7 @@ export default class Agents extends View {
       // Who asked, as the conversation's request blocks say it: the agent, or a sub-agent.
       const askers = new Map([[a.address, a.program?.name || "Parent"], ...subs.map((s) => [s.t.address, this.nameOf(s.t)])]);
       const rows = [r, ...subs.map((s) => this.subRow(t, s, shown, byPriority, askers.get(s.t.parent) ?? "Parent", now))];
-      if (open) {
-        const every = this.allDone.has(a.address);
-        const listed = every ? done : done.slice(0, DONE_SHOWN);
-        const names = done.map((th) => this.nameOf(th.runs[th.runs.length - 1]));
-        const repeated = (j) => names.indexOf(names[j]) !== names.lastIndexOf(names[j]);
-        rows.push(...listed.map((th, j) => this.doneRow(t, th, ["├"], now, askers.get(th.runs[0].parent) ?? "Parent", repeated(j))));
-        rows.push(this.doneFooter(t, a, done, every));
-      }
+      if (open) rows.push(...this.doneRows(t, a, done, now, (th) => askers.get(th.runs[0].parent) ?? "Parent"));
       return rows;
     };
 
@@ -718,6 +751,7 @@ export default class Agents extends View {
     const rows = collapsed
       ? list.flatMap(withKids)
       : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
+    if (!collapsed) rows.push(...this.relayRows(t, all, nested, shown, now));
 
     return v_flex()
       .size_full()
@@ -748,7 +782,7 @@ export default class Agents extends View {
             ),
         ),
       )
-      .when(list.length === 0 && !collapsed, (el) =>
+      .when(rows.length === 0 && !collapsed, (el) =>
         el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
       )
       .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).overflow_y_scrollbar().mode("always").children(rows))

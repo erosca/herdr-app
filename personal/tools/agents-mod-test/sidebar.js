@@ -28,6 +28,10 @@ export default class Sidebar extends View {
   render() {
     const t = theme();
     const a = this.a;
+    const relay = (n, state) => run(n, { name: "r-" + String(n).padStart(30, "0"), parent: null,
+      state, status: "working", labels: { "relay.host": "codex", "herdr.title": "Relay worker " + n } });
+    a.done = [relay(80, "finished")];
+    a.openDone.add("relay-workers");
     const live = { t: { address: "vm/t2", name: "codex-java-tutorial-ab12cd", parent: "vm/t1", state: "live", status: "working", program: null }, lines: ["├"] };
     return v_flex().children([
       a.doneBadge(t, agent, threads, false),
@@ -38,6 +42,7 @@ export default class Sidebar extends View {
       ...threads.slice(0, 5).map((th, j) => a.doneRow(t, th, ["├"], now, "Claude Code", j === 1)),
       a.doneFooter(t, agent, threads, false),
       a.doneFooter(t, agent, threads, true),
+      ...a.relayRows(t, [relay(81, "live")], new Set(), null, now),
     ]);
   }
 }
