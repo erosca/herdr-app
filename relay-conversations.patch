@@ -1,0 +1,88 @@
+diff --git a/defaults/AGENTS.md b/defaults/AGENTS.md
+index 69f8b5267ff8bb..4ce40e0ddef3ff 100644
+--- a/defaults/AGENTS.md
++++ b/defaults/AGENTS.md
+@@ -233,25 +233,24 @@ Each file is one whole window. `layout.switch` (`ctrl-shift-l`) cycles
+ through them, `layout.switch {name}` picks one; `shared("layout")` is the
+ shown one's name. The default is `main` ("Herdr"). Its active tab joins
+ the terminal surface, with Files and Changes beside the panes when open.
+-`sheet-side` groups spaces by machine and shows agents and their helpers.
++`sheet-side` groups spaces by machine. The Agents block uses the `agents`
++mod for live and finished sub-agent conversations, including follow-ups.
+ `sheet-tabs` shows tabs, opens the new-tab menu and remembers the Files or
+ Changes panel per space. The welcome sets which panels are available in
+ shared `"workspace.panels"`. `sheet-pane` draws pane headers. There is no
+-status row; the agent count sits in the Agents heading (with how many need
+-you when agents are grouped by space), and pane headers
++status row. The Agents menu controls grouping and finished sub-agents. Pane headers
+ show their folder's git branch.
+ 
+ Under Settings > Look, Pane gaps sets the space between split panes
+ (off, 4, 8 or 12), and Sidebar button chooses whether the button folds
+ the sidebar to a rail or hides it. Space marks shows each space as a
+ color dot or as a colored square with its first letter or leading emoji,
+-also on the rail. Helpers sets whether an agent's helpers start shown or
+-folded; a person's own fold per agent is kept across restarts, and a
+-helper that needs you always shows. These choices are saved under
++also on the rail. The Helpers setting applies to layouts that use the
++`sheet-side` agents list. In this build, `main` always shows running
++helpers in the expanded sidebar. These choices are saved under
+ `settings.json`'s `layouts.main` as `pane_gaps`, `sidebar_button`,
+ `space_marks` and `helpers`. The sidebar remembers its size, and machine
+-groups remember their folds. The Idle section remembers whether it is
+-open. Other agent groups fold for the current session.
++groups remember their folds. Agent groups fold for the current session.
+ 
+ Herdr also ships `terminals` ("Terminals", with tabs in the title bar and
+ a space picker) and `win98` ("Herdr 98", a desktop in the `win98` mod).
+diff --git a/defaults/layouts/main.json b/defaults/layouts/main.json
+index 5cc6598af8b57a..d104c4f313b7ce 100644
+--- a/defaults/layouts/main.json
++++ b/defaults/layouts/main.json
+@@ -271,10 +271,7 @@
+               },
+               "min": 90,
+               "content": {
+-                "mod": "sheet-side",
+-                "props": {
+-                  "part": "agents"
+-                }
++                "mod": "agents"
+               }
+             }
+           ]
+diff --git a/scripts/agents.test.ts b/scripts/agents.test.ts
+index 4e3a30df62ea86..1913ee427f06b0 100644
+--- a/scripts/agents.test.ts
++++ b/scripts/agents.test.ts
+@@ -120,6 +120,30 @@ function textOf(node: any): string {
+   return typeof node === "string" ? node : (node?.children ?? []).map(textOf).join(" ");
+ }
+ 
++test("main routes a running helper to its conversation with the earlier round", async () => {
++  // Exercising the mod in isolation missed the sidebar changing to a different mod.
++  const layout = JSON.parse(await readFile(new URL("../defaults/layouts/main.json", import.meta.url), "utf8"));
++  const find = new Function("View", `${source}; return find;`)(class {});
++  expect(find(layout, "agents")?.content?.mod).toBe("agents");
++
++  const dialogs: any[] = [];
++  const { agents, writes } = harness([], {
++    div: element, svg: element, h_flex: element, openOverlay: (dialog: unknown) => dialogs.push(dialog),
++  });
++  agents.listed = new Map();
++  const labels = { "herdr.title": "Draw 1", "herdr.session": "draw-session" };
++  const child = { parent: "vm/t1", labels, program: { key: "antigravity" } };
++  agents.done = [{ ...child, address: "vm/t2", state: "finished" }];
++  const live = { ...child, address: "vm/t3", state: "live", status: "working" };
++  const row = agents.subRow({}, { t: live, lines: [] }, null, false, "Codex", Date.now());
++  row.node.click();
++  expect(writes).toEqual([]);
++  expect(dialogs).toHaveLength(1);
++  expect(dialogs[0].mod).toBe("agents");
++  expect(dialogs[0].props.thread.name).toBe("Draw 1");
++  expect(dialogs[0].props.thread.addresses).toEqual(["vm/t2", "vm/t3"]);
++});
++
+ test("a failed agent check keeps cached launchable agents and shows an error instead of missing agents", async () => {
+   const menuSource = (await readFile(new URL("../defaults/mods/new-menu/main.js", import.meta.url), "utf8"))
+     .replace(/^import .*;\n/gm, "").replace("export default class NewMenu", "class NewMenu");
