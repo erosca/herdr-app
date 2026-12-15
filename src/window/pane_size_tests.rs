@@ -99,6 +99,18 @@ fn initial_pane_size(cx: &mut gpui::TestAppContext) {
         }}
     });
     let main: serde_json::Value = serde_json::from_str(include_str!("../../defaults/layouts/main.json")).unwrap();
+    // Compact panes (main's option): the header lies over the terminal and the padding shrinks.
+    let mut compact = main.clone();
+    compact["terminal_padding"] = json!([6, 2]);
+    fn node<'a>(n: &'a mut serde_json::Value, id: &str) -> Option<&'a mut serde_json::Value> {
+        if n["id"] == id {
+            return Some(n);
+        }
+        n.get_mut("children")?.as_array_mut()?.iter_mut().find_map(|c| node(c, id))
+    }
+    let header = &mut node(&mut compact, "main").unwrap()["content"]["pane"]["header"];
+    header["reveal"] = json!("overlay");
+    header["height"] = json!(28);
     let (view, cx) = open_window(cx, "size-probe", "export default () => null;", plain.clone());
     for (label, layout, steps) in [
         ("lone", plain.clone(), vec![]),
@@ -114,6 +126,8 @@ fn initial_pane_size(cx: &mut gpui::TestAppContext) {
         ("main-right", main.clone(), vec![Row]),
         ("main-down", main.clone(), vec![Column]),
         ("main-nested", main, vec![Row, Column, Row]),
+        ("main-compact-right", compact.clone(), vec![Row]),
+        ("main-compact-nested", compact, vec![Row, Column, Row]),
     ] {
         let mut root = crate::model::pane("a", "probe-a");
         let mut target = "a".to_owned();

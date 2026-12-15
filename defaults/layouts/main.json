@@ -154,6 +154,32 @@
         }
       }
     },
+    "compact_panes": {
+      "kind": "switch",
+      "label": "Compact panes",
+      "description": "No title row or empty padding around terminals. A pane's buttons show at its top right while the pointer is there; a working agent's spinner stays in that corner.",
+      "default": false,
+      "set": {
+        "on": {
+          "root": {
+            "terminal_padding": [
+              6,
+              2
+            ]
+          },
+          "main": {
+            "content": {
+              "pane": {
+                "header": {
+                  "reveal": "overlay",
+                  "height": 28
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "sidebar_button": {
       "kind": "choice",
       "label": "Sidebar button",

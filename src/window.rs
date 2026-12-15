@@ -5257,19 +5257,23 @@ impl AppWindow {
                     let _ = app.update(cx, |this, cx| this.refresh_mods_matching(mods::snapshot_changed, Some(window), cx));
                 }
             });
-            head = head.relative().child(canvas(
-                move |_, _, cx| terminal.read(cx).program_background(),
-                move |bounds, color, window, _| {
-                    if let Some(color) = color {
-                        use crate::terminal::hsla;
-                        window.paint_quad(gpui::fill(bounds, hsla(color)));
-                        if let Some(v) = veil {
-                            window.paint_quad(gpui::fill(bounds, hsla(crate::vt::theme().bg).opacity(v)));
+            // An overlay header lies over the terminal's own cells: no band under it,
+            // though its mod still reads the color (`program_background`) for its ink.
+            if !h.overlay() {
+                head = head.relative().child(canvas(
+                    move |_, _, cx| terminal.read(cx).program_background(),
+                    move |bounds, color, window, _| {
+                        if let Some(color) = color {
+                            use crate::terminal::hsla;
+                            window.paint_quad(gpui::fill(bounds, hsla(color)));
+                            if let Some(v) = veil {
+                                window.paint_quad(gpui::fill(bounds, hsla(crate::vt::theme().bg).opacity(v)));
+                            }
                         }
-                    }
-                },
-            ).absolute().inset_0());
-            if !h.bottom() && !h.hover() {
+                    },
+                ).absolute().inset_0());
+            }
+            if !h.bottom() && !h.floats() {
                 // Only the prepaint order changes: the body sizes its terminal
                 // before the header needs the background for that frame.
                 let image = matches!(f.background, Some(Paint::Image { .. }));
@@ -5281,6 +5285,13 @@ impl AppWindow {
         let head = head.child(self.render_slot(&format!("{}#frame", n.id), cx));
         if h.hover() {
             let head = head.absolute().left_0().right_0().opacity(0.).group_hover(group, |s| s.opacity(1.));
+            let head = if h.bottom() { head.bottom_0() } else { head.top_0() };
+            return finish(el.child(body).child(head));
+        }
+        if h.overlay() {
+            // Always shown, over the terminal: the mod draws only what should show
+            // (and has no listeners elsewhere, so clicks there reach the terminal).
+            let head = head.absolute().left_0().right_0();
             let head = if h.bottom() { head.bottom_0() } else { head.top_0() };
             return finish(el.child(body).child(head));
         }
@@ -5371,7 +5382,7 @@ impl AppWindow {
                 }
             }
         };
-        let row = frame.and_then(|f| f.style.header.as_ref()).filter(|h| !h.bottom() && !h.hover()).map(pane_size::header_height);
+        let row = frame.and_then(|f| f.style.header.as_ref()).filter(|h| !h.bottom() && !h.floats()).map(pane_size::header_height);
         let el = el.children(self.render_floats(n, cx)).children(self.pane_grip(&n.id, row, cx));
         match own_cover {
             Some(cover) => cover.wrap(el),

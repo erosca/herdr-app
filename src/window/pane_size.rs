@@ -148,7 +148,7 @@ fn pane_size(n: &Node, size: Size<Pixels>, target: &str, frame: Option<TabFrame<
     let mut size = inset(bounds.size, 2.0 * x * zoom, 2.0 * y * zoom);
     if let Some(frame) = frame.filter(|_| n.is_pane()) {
         let border = frame.border(focused.contains(&n.id)).map_or(0.0, |line| line.width) * zoom;
-        let header = frame.style.header.as_ref().filter(|h| !h.hover()).map_or(0.0, header_height) * zoom;
+        let header = frame.style.header.as_ref().filter(|h| !h.floats()).map_or(0.0, header_height) * zoom;
         size = inset(size, 2.0 * border, 2.0 * border + header);
     }
     Some(size)

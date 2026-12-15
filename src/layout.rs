@@ -262,7 +262,7 @@ pub enum HeaderContent {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Header {
     pub content: HeaderContent,
-    /// `always` (default) or `hover`.
+    /// `always` (default), `hover` or `overlay`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reveal: Option<String>,
     /// Height in px (default 30).
@@ -279,6 +279,17 @@ pub struct Header {
 impl Header {
     pub fn hover(&self) -> bool {
         self.reveal.as_deref() == Some("hover")
+    }
+
+    /// Drawn over the pane all the time, without a row of its own: the header mod
+    /// decides what shows (`reveal: "overlay"`).
+    pub fn overlay(&self) -> bool {
+        self.reveal.as_deref() == Some("overlay")
+    }
+
+    /// Drawn over the pane rather than in a row the terminal makes room for.
+    pub fn floats(&self) -> bool {
+        self.hover() || self.overlay()
     }
 
     pub fn bottom(&self) -> bool {
