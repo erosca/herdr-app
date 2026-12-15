@@ -68,7 +68,7 @@ itself to upstream's release.
 | File | Goes to | Notes |
 |---|---|---|
 | `keys.json` | merged into `keys.json` | Shift+Insert/Ctrl+Insert paste and copy, Shift+PageUp/PageDown scroll, Ctrl+Shift+arrows move between panes, Ctrl+Left/Right reach programs as in xterm (Herdr's default sends Alt+B/F, which takes vim out of Insert mode), Ctrl+Shift+X does nothing (Herdr's default closes the pane, too easy to hit between Ctrl+Shift+Z and Ctrl+Shift+C) |
-| `settings.json` | merged into `settings.json` | font, size, zoom, theme |
+| `settings.json` | merged into `settings.json` | font, size, zoom, theme; `main`'s Compact panes on (merged per option, so choices made in Settings stay) |
 | `themes/*.json` | copied to `themes/` | e.g. `tilix.json` |
 | `fonts/*` | copied to `fonts/` | for machines that lack the font |
 | `inputrc` | added to `~/.inputrc` (bash), when missing | Shift+Enter runs the command line instead of printing `;2;13~`; Ctrl+Left/Right move by word |

@@ -69,6 +69,12 @@ def merge_settings(personal, target, themes_dir):
                 and not (pathlib.Path(themes_dir) / f"{value}.json").exists():
             print(f"  skipped:   theme {value!r} (no themes/{value}.json; run capture.sh where it exists)")
             continue
+        if key == "layouts" and isinstance(value, dict) and isinstance(settings.get(key), dict):
+            # Layout options merge per layout and option: choices made in Settings stay.
+            for layout, options in value.items():
+                mine = settings[key].get(layout)
+                settings[key][layout] = {**mine, **options} if isinstance(mine, dict) and isinstance(options, dict) else options
+            continue
         settings[key] = value
     save(target, settings)
 
