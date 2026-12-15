@@ -391,3 +391,61 @@ test("finished Relay workers group follow-ups per machine, including legacy runs
   agents.dismiss(["vm/t7", "vm/t8"]);
   expect(rows().has("fin-vm/t8")).toBeFalse();
 });
+
+// A worker Relay started under a Codex parent has a readable name, not the run's r-… one.
+for (const sort of ["priority", "grouped"]) test(sort + ": a readable Relay worker stays listed when its Codex parent goes, and returns under it once", () => {
+  const { panels, live, rows, opened } = relaySidebar(sort);
+  const [parent] = panels;
+  live[0].name = "api-audit";
+  const before = rows();
+  expect(before.has("sub-vm/t2")).toBe(true);
+  expect(textOf(before.get("relay-workers"))).toContain("Relay · Codex 2");
+  panels.length = 0;
+  const gone = rows();
+  expect(gone.has("sub-vm/t4")).toBe(true);
+  expect(gone.has("sub-vm/t2")).toBe(true);
+  expect(textOf(gone.get("relay-workers"))).toContain("Relay · Codex 3");
+  gone.get("sub-vm/t2").click();
+  expect(opened.at(-1).props.live[0].address).toBe("vm/t2");
+  panels.push(parent);
+  const back = rows(); // rows() fails on any id listed twice
+  expect(back.has("sub-vm/t2")).toBe(true);
+  expect(textOf(back.get("relay-workers"))).toContain("Relay · Codex 2");
+});
+
+test("a request label alone does not make a Relay worker", () => {
+  const { panels, live, rows, worker } = relaySidebar("priority");
+  panels.length = 0;
+  live.length = 0;
+  live.push({ ...worker("vm/t5", null, "Some tool"), name: "review" });
+  delete (live[0].labels as any)["relay.host"];
+  const shown = rows();
+  expect(shown.has("sub-vm/t5")).toBe(false);
+  expect(shown.has("relay-workers")).toBe(false);
+});
+
+test("a Relay worker's turns are one conversation by its worker label, across names, parents and machines", () => {
+  const { panels, live, rows, opened, agents, worker } = relaySidebar("priority");
+  panels.length = 0;
+  live.length = 0;
+  const turn = (address: string, parent: string | null, name: string, id: string) =>
+    ({ ...worker(address, parent, "Audit"), name, labels: { ...worker(address, parent, "Audit").labels, "relay.worker": id } });
+  const id = "r-" + "a".repeat(30);
+  // The first turn ran under a Codex parent that is gone; the follow-up had none.
+  agents.done = [turn("vm/t2", "vm/t1", "api-audit", id), turn("vm/t6", null, id, id), turn("other/t9", null, id, id)]
+    .map((k, i) => ({ ...k, state: "finished", created_ms: i, finished_ms: i + 1 }));
+  const folded = rows();
+  expect(textOf(folded.get("done-relay-workers"))).toContain("2 done");
+  folded.get("done-relay-workers").click({}, { notify() {} });
+  const result = rows();
+  expect(result.has("fin-vm/t2")).toBe(false);
+  result.get("fin-vm/t6").click();
+  expect(opened.at(-1).props.runs.map((r: any) => r.address)).toEqual(["vm/t2", "vm/t6"]);
+  const belongs = new Function("View", source + ";return belongs;")(class {});
+  const thread = opened.at(-1).props.thread;
+  expect(belongs(thread, turn("vm/t8", null, id, id))).toBe(true);
+  expect(belongs(thread, turn("other/t10", null, id, id))).toBe(false);
+  expect(belongs(thread, turn("vm/t11", null, "r-" + "b".repeat(30), "r-" + "b".repeat(30)))).toBe(false);
+  result.get("fin-other/t9").click();
+  expect(opened.at(-1).props.runs.map((r: any) => r.address)).toEqual(["other/t9"]);
+});

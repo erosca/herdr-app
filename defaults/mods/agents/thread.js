@@ -74,19 +74,29 @@ function sessionFromArgv(argv, agent) {
   return (ID[agent] && words(argv).find((a) => ID[agent].test(a))) || null;
 }
 
-// The compact hc list has names but no labels. Codex Relay uses a stable,
-// random terminal name per worker. Only group parentless runs on the same core.
+// The compact hc list has names but no labels. Codex Relay names a worker with no
+// Codex parent after its run (r-…); under a parent it takes a readable name instead.
 export const relayName = (k) => /^r-(?:[a-f0-9]{30}(?:[a-f0-9]{2})?|[a-f0-9]{27}-[2-5])$/.test(k.name ?? "");
-const ownerOf = (k) => k.parent || (relayName(k) ? "relay:" + k.address.split("/").slice(0, -1).join("/") : null);
+// A Codex Relay worker, whatever its name: Relay labels it relay.host=codex. Records from
+// before that label have the run's name and Relay's request label. A request label alone
+// is not enough: other launchers set it too.
+export const relayWorker = (k) => label(k, "relay.host") === "codex" || (relayName(k) && Boolean(label(k, "herdr.request")));
+const coreOf = (k) => k.address.split("/").slice(0, -1).join("/");
+const ownerOf = (k) => k.parent || (relayName(k) ? "relay:" + coreOf(k) : null);
+// Relay's stable id for a worker across its turns (its run's name), on the machine that
+// runs it: a follow-up can have another name, and another parent or none.
+const workerOf = (k) => (label(k, "relay.worker") ? coreOf(k) + "\u0000" + label(k, "relay.worker") : null);
 
 // What ties runs into one conversation: the same parent and name (a follow-up reuses
-// the name), or the same session. A run with neither name nor session stands alone.
+// the name), the same session, or the same Relay worker. A run with none stands alone.
 function threadKeys(k) {
   const keys = [];
   const name = k.name || k.template;
   if (name) keys.push(`${ownerOf(k)}\u0000n\u0000${name}`);
   const session = label(k, "herdr.session");
   if (session) keys.push(`${ownerOf(k)}\u0000s\u0000${session}`);
+  const worker = workerOf(k);
+  if (worker) keys.push(`w\u0000${worker}`);
   return keys.length ? keys : [`a\u0000${k.address}`];
 }
 
@@ -122,18 +132,20 @@ export function groupThreads(runs) {
   return threads;
 }
 
-/** What the conversation window needs to find a thread's runs again: { parent, names, sessions, addresses }. */
+/** What the conversation window needs to find a thread's runs again: { parent, names, sessions, workers, addresses }. */
 export function threadOf(runs) {
   return {
     parent: runs.length ? ownerOf(runs[0]) : null,
     names: uniq(runs.map((k) => k.name || k.template)),
     sessions: uniq(runs.map((k) => label(k, "herdr.session"))),
+    workers: uniq(runs.map(workerOf)),
     addresses: runs.map((k) => k.address),
   };
 }
 
 export function belongs(th, k) {
   if (th.addresses?.includes(k.address)) return true;
+  if (workerOf(k) && th.workers?.includes(workerOf(k))) return true;
   if (!th.parent || ownerOf(k) !== th.parent) return false;
   const name = k.name || k.template;
   const session = label(k, "herdr.session");

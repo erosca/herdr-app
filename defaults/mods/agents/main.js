@@ -13,11 +13,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, hc } from "herdr";
 import { icon, ending, clock, conversationOf, shownName } from "./util.js";
 import { initConversation, conversationView } from "./conversation.js";
-import { groupThreads, threadOf, belongs, fullRecord, agentOf, relayName } from "./thread.js";
-
-// A Codex UI can use a daemon started outside its tab. Older Relay runs
-// already have herdr.request and the same per-worker terminal name.
-const relayWorker = (k) => relayName(k) && (k.labels?.["relay.host"] === "codex" || Boolean(k.labels?.["herdr.request"]));
+import { groupThreads, threadOf, belongs, fullRecord, agentOf, relayName, relayWorker } from "./thread.js";
 
 function find(node, id) {
   if (node?.id === id) return node;

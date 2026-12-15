@@ -169,9 +169,13 @@ the highlighted line shows where it will land.
   offers dismiss; shared `"agents.finished": false` hides them. A sub-agent shows
   as its `herdr.title` label (what its parent called the task), else its name.
   When a Codex Relay worker has no listed parent, the expanded sidebar
-  shows it under **Relay · Codex**. Its live row and done count open the
-  same conversations as attached workers. This group adds no pane or
-  keyboard navigation target. A worker under a visible parent stays there.
+  shows it under **Relay · Codex**, also once the Codex parent it started
+  under has gone. Relay labels its workers `relay.host=codex`, whatever
+  their name; a worker's turns stay one conversation by its `relay.worker`
+  label, though a follow-up may have another name or no parent. Its live
+  row and done count open the same conversations as attached workers. This
+  group adds no pane or keyboard navigation target. A worker under a
+  visible parent stays there.
   Clicking a done one opens its conversation:
   each round's request, its work folded into one line ("Worked 3m 12s · 14 steps ·
   41.2k tokens": inside, each step it took, its terminal output a click further)
