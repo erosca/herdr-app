@@ -9,5 +9,10 @@
   "minimum_contrast": 1,
   "invert_selection": true,
   "bold_is_bright": true,
-  "scrollback_lines": 100000
+  "scrollback_lines": 100000,
+  "layouts": {
+    "main": {
+      "compact_panes": true
+    }
+  }
 }
