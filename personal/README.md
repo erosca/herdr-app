@@ -22,6 +22,9 @@ terminals. The fallback handles both local and remote terminal addresses.
 
 Not for upstream: keep `personal/` out of pull requests to herdrdev/herdr-app.
 
+`main` carries this fork's work on top of upstream; `master` mirrors
+herdrdev/herdr-app.
+
 This branch carries local patches (partial redraw for software rendering, the
 GPU backend switches, Shift+PageUp/PageDown scrolling, VTE-style terminal
 cells) and the settings below.
@@ -29,7 +32,7 @@ cells) and the settings below.
 ## A new machine
 
 ```sh
-git clone --branch claude/consolidated-on-321c9a8 https://github.com/erosca/herdr-app
+git clone https://github.com/erosca/herdr-app    # main, the default branch
 cd herdr-app
 personal/install-prereqs.sh    # build tools, as CI has them (sudo for missing packages)
 personal/setup.sh              # a machine with a GPU
