@@ -8,8 +8,12 @@ installs a copy of the main layout with the updated Agents mod. Run
 `herdr-app do layout.switch --name main`. Both shipped files stay untouched.
 For a separate desktop, build a portable installer with
 `python3 personal/relay-layout.py --bundle relay-layout.pyz` and run
-`python3 relay-layout.pyz` there. The installer refuses to overwrite different
-personal files. A Herdr build from this branch includes the changes by default.
+`python3 relay-layout.pyz` there. Run it again after updating this branch: it
+replaces the copy it installed, unless someone edited it since. It refuses to
+touch any other Relay layout or mod; `--replace` first moves them to
+`relay-layout-backups/` in the Herdr home, outside `mods/`. A copy installed
+before this upgrade path existed needs `--replace` once. A Herdr build from this
+branch includes the changes by default.
 
 Expand **Agents** and look under the Codex parent or **Relay · Codex**.
 Enable **Done sub-agents** in the sort menu, then click the done count to
