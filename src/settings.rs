@@ -424,6 +424,11 @@ pub struct Person {
     /// counterparts (VTE's "Show bold text in bright colors").
     #[serde(skip_serializing_if = "is_false")]
     pub bold_is_bright: bool,
+    /// On a dark theme, a background a program paints darker than the theme's
+    /// terminal background (pure black, a near-black canvas) shows the theme's, so
+    /// its screen blends with the other panes.
+    #[serde(skip_serializing_if = "is_false")]
+    pub black_is_background: bool,
     /// Lines of history each terminal keeps (unset: Herdr's 10,000).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scrollback_lines: Option<usize>,
@@ -523,6 +528,7 @@ impl Default for Person {
             minimum_contrast: 1.0,
             invert_selection: false,
             bold_is_bright: false,
+            black_is_background: false,
             scrollback_lines: None,
             option_as_alt: OptionAsAlt::Auto,
             appearance: Appearance::System,
@@ -591,6 +597,7 @@ pub struct Settings {
     pub minimum_contrast: f32,
     pub invert_selection: bool,
     pub bold_is_bright: bool,
+    pub black_is_background: bool,
     pub scrollback_lines: Option<usize>,
     pub option_as_alt: OptionAsAlt,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -645,6 +652,7 @@ impl Default for Settings {
             minimum_contrast: 1.0,
             invert_selection: false,
             bold_is_bright: false,
+            black_is_background: false,
             scrollback_lines: None,
             option_as_alt: OptionAsAlt::Auto,
             wsl: crate::wsl::active().map(str::to_owned),
@@ -695,6 +703,7 @@ impl Settings {
             minimum_contrast: person.minimum_contrast,
             invert_selection: person.invert_selection,
             bold_is_bright: person.bold_is_bright,
+            black_is_background: person.black_is_background,
             scrollback_lines: person.scrollback_lines,
             option_as_alt: person.option_as_alt,
             wsl: d.wsl,
@@ -1377,6 +1386,16 @@ mod tests {
     }
 
     #[test]
+    fn black_is_background_is_off_by_default_and_left_out_of_settings_json() {
+        assert!(!serde_json::from_str::<Person>("{}").unwrap().black_is_background);
+        assert!(!Settings::default().black_is_background);
+        assert!(serde_json::to_value(Person::default()).unwrap().get("black_is_background").is_none());
+        let person: Person = serde_json::from_value(serde_json::json!({"black_is_background": true})).unwrap();
+        assert!(Settings::compose(&person, &crate::layout::Look::default(), true).black_is_background);
+        assert_eq!(serde_json::to_value(person).unwrap()["black_is_background"], serde_json::json!(true));
+    }
+
+    #[test]
     fn bold_is_bright_is_off_by_default_and_left_out_of_settings_json() {
         assert!(!serde_json::from_str::<Person>("{}").unwrap().bold_is_bright);
         assert!(!Settings::default().bold_is_bright);
@@ -1444,7 +1463,7 @@ mod tests {
     /// settings.json key.
     #[test]
     fn the_guide_explains_every_setting() {
-        let all = Person { core: Some(String::new()), wsl: Some(String::new()), font: Some(String::new()), font_size: Some(1.0), font_weight: Some(400), font_weight_bold: Some(700), ui_font: Some(String::new()), telemetry: false, clipboard_write: false, copy_on_select: false, invert_selection: true, bold_is_bright: true, scrollback_lines: Some(1), appearance: Appearance::Light, updates: UpdateMode::Off, notifications: NotificationDelivery::System, theme: Some(crate::layout::ThemeChoice::One(String::new())), colors: [("text".into(), String::new())].into(), layouts: serde_json::json!({"example":{"compact":true}}), ..Person::default() };
+        let all = Person { core: Some(String::new()), wsl: Some(String::new()), font: Some(String::new()), font_size: Some(1.0), font_weight: Some(400), font_weight_bold: Some(700), ui_font: Some(String::new()), telemetry: false, clipboard_write: false, copy_on_select: false, invert_selection: true, bold_is_bright: true, black_is_background: true, scrollback_lines: Some(1), appearance: Appearance::Light, updates: UpdateMode::Off, notifications: NotificationDelivery::System, theme: Some(crate::layout::ThemeChoice::One(String::new())), colors: [("text".into(), String::new())].into(), layouts: serde_json::json!({"example":{"compact":true}}), ..Person::default() };
         let keys: Vec<String> = serde_json::to_value(&all).unwrap().as_object().unwrap().keys().cloned().collect();
         let guide = include_str!("../defaults/AGENTS.md");
         let section = guide.split("## The person").nth(1).and_then(|s| s.split("\n## ").next()).unwrap_or_default();

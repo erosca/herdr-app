@@ -92,8 +92,29 @@ pub struct Theme {
     pub invert_selection: bool,
     /// Bold text in palette colors 0-7 is drawn in 8-15 (settings.json `bold_is_bright`).
     pub bold_is_bright: bool,
+    /// On a dark theme, a background a program paints darker than `bg` (pure black,
+    /// a near-black canvas), on cells or as the terminal's default, takes `bg`
+    /// (settings.json `black_is_background`).
+    pub black_is_background: bool,
     /// Lines and bytes of history kept (settings.json `scrollback_lines`).
     pub scrollback: (usize, usize),
+}
+
+/// A terminal background darker than this (WCAG luminance, about `#3f3f3f`) is a dark
+/// theme, where `black_is_background` applies. On a light theme a dark background is
+/// the contrast the program asked for.
+const DARK_THEME: f32 = 0.05;
+
+impl Theme {
+    /// `black_is_background`: a program's background darker than the theme's own, on
+    /// a dark theme: pure black, or a near-black canvas such as GitHub's `#0d1117`
+    /// (Copilot CLI's). Lighter shades it draws over that canvas keep their color.
+    fn hides(&self, color: Rgb) -> bool {
+        self.black_is_background && {
+            let own = self.bg.luminance();
+            own < DARK_THEME && color.luminance() < own
+        }
+    }
 }
 
 /// The terminal colors from settings.json's theme.
@@ -115,6 +136,7 @@ pub fn theme() -> Theme {
         minimum_contrast: s.minimum_contrast,
         invert_selection: s.invert_selection,
         bold_is_bright: s.bold_is_bright,
+        black_is_background: s.black_is_background,
         scrollback: s.scrollback(),
     }
 }
@@ -1950,6 +1972,8 @@ impl Vt {
             ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_COLORS, &mut colors as *mut _ as *mut c_void);
             let fg_default = Rgb::from(colors.foreground);
             let bg_default = Rgb::from(colors.background);
+            // A program that made the terminal's own background darker (OSC 11).
+            let bg_default = if self.theme.hides(bg_default) { self.theme.bg } else { bg_default };
 
             // Rows libghostty keeps clean are taken as read last frame (see
             // "Row Identity" in its render.h); a resize or new colors (which
@@ -2064,6 +2088,11 @@ impl Vt {
                 let new_fg = bg.unwrap_or(self.theme.bg);
                 bg = Some(fg);
                 fg = new_fg;
+            }
+            // A background darker than the theme's shows the theme's, so a program
+            // that paints its own black screen blends with the other panes.
+            if bg.is_some_and(|b| self.theme.hides(b)) {
+                bg = None;
             }
             let selection_bg = if selected && self.theme.invert_selection {
                 // As VTE terminals show a selection: each cell's own colors swapped (so
@@ -3014,6 +3043,41 @@ mod tests {
         // A Shift+click inside it moves its end back.
         assert!(vt.extend_selection(5, 0));
         assert_eq!(vt.selection_text().as_deref(), Some("e 2\nline 3\nline 4\nline 5\nline 6\nline 7"));
+    }
+
+    #[test]
+    fn black_is_background_shows_the_theme_under_a_programs_darker_canvas() {
+        let t = Theme { bg: Rgb(24, 24, 24), ..theme() };
+        // Truecolor black, palette 16 (also #000000), GitHub's dark canvas (Copilot
+        // CLI's), a code block lighter than the theme, and black text.
+        let screen = b"\x1b[48;2;0;0;0mA\x1b[48;5;16mB\x1b[48;2;13;17;23mC\x1b[48;2;20;27;34mD\x1b[0m\x1b[38;2;0;0;0mE";
+        let mut vt = Vt::new(12, 2);
+        vt.set_theme(t.clone());
+        vt.write(screen);
+        assert_eq!(vt.frame().rows[0][0].bg, Some(Rgb(0, 0, 0)), "off by default");
+
+        vt.set_theme(Theme { black_is_background: true, ..t.clone() });
+        let frame = vt.frame();
+        let cell = |x: usize| &frame.rows[0][x];
+        assert_eq!(cell(0).bg, None, "truecolor black shows the theme's background");
+        assert_eq!(cell(1).bg, None, "so does palette 16");
+        assert_eq!(cell(2).bg, None, "and a near-black canvas darker than the theme's");
+        assert_eq!(cell(3).bg, Some(Rgb(20, 27, 34)), "a shade lighter than the theme's stays");
+        assert_eq!(cell(4).fg, Rgb(0, 0, 0), "black text stays black");
+
+        // A light theme keeps a program's dark background: it's the contrast asked for.
+        let mut vt = Vt::new(12, 2);
+        vt.set_theme(Theme { bg: Rgb(255, 255, 255), black_is_background: true, ..t.clone() });
+        vt.write(screen);
+        assert_eq!(vt.frame().rows[0][0].bg, Some(Rgb(0, 0, 0)));
+
+        // A program that makes the terminal's own background black (OSC 11).
+        let mut vt = Vt::new(12, 2);
+        vt.set_theme(t.clone());
+        vt.write(b"\x1b]11;rgb:0000/0000/0000\x1b\\x");
+        assert_eq!(vt.frame().bg, Rgb(0, 0, 0), "off: the program's black");
+        vt.set_theme(Theme { black_is_background: true, ..t.clone() });
+        assert_eq!(vt.frame().bg, t.bg, "on: the theme's background");
     }
 
     #[test]
