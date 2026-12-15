@@ -642,6 +642,29 @@ mod tests {
     }
 
     #[test]
+    fn main_compact_panes_lay_the_header_over_the_terminal_without_padding() {
+        use super::super::{Content, HeaderContent};
+        let main: Node = serde_json::from_str(include_str!("../../defaults/layouts/main.json")).unwrap();
+        let header = |tree: &Node| match tree.find("main").unwrap().content() {
+            Some(Content::Context { pane: Some(frame), .. }) => frame.header.clone().unwrap(),
+            other => panic!("main shows a tab: {other:?}"),
+        };
+        let project = |saved| {
+            let values = main.resolve_options(&saved);
+            main.project_options(&main, &values, |_| true).unwrap().tree
+        };
+        // Off by default: the header keeps its row and the terminal its padding.
+        let off = project(json!({}));
+        assert!(!header(&off).floats());
+        assert_eq!(off.look.terminal_padding, Some([6.0, 18.0]));
+        let on = project(json!({"compact_panes": true}));
+        assert!(header(&on).overlay() && header(&on).floats() && !header(&on).hover());
+        assert_eq!(on.look.terminal_padding, Some([6.0, 2.0]));
+        // The rest of the header stays: its mod draws the compact corner.
+        assert!(matches!(&header(&on).content, HeaderContent::Mod { name, .. } if name == "sheet-pane"));
+    }
+
+    #[test]
     fn sets_reject_unknown_nodes_and_nonvisual_or_invalid_fields() {
         for (sets, expected) in [
             (json!({"on": {"unknown": {"hidden": true}}}), "unknown node"),

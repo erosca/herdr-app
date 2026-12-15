@@ -242,14 +242,17 @@ status row. The Agents menu controls grouping and finished sub-agents. Pane head
 show their folder's git branch.
 
 Under Settings > Look, Pane gaps sets the space between split panes
-(off, 4, 8 or 12), and Sidebar button chooses whether the button folds
+(off, 4, 8 or 12). Compact panes drops the title row and the empty padding
+above and below each terminal: a pane's buttons show at its top right while
+the pointer is there, and a working agent's spinner stays in that corner.
+Sidebar button chooses whether the button folds
 the sidebar to a rail or hides it. Space marks shows each space as a
 color dot or as a colored square with its first letter or leading emoji,
 also on the rail. The Helpers setting applies to layouts that use the
 `sheet-side` agents list. In this build, `main` always shows running
 helpers in the expanded sidebar. These choices are saved under
-`settings.json`'s `layouts.main` as `pane_gaps`, `sidebar_button`,
-`space_marks` and `helpers`. The sidebar remembers its size, and machine
+`settings.json`'s `layouts.main` as `pane_gaps`, `compact_panes`,
+`sidebar_button`, `space_marks` and `helpers`. The sidebar remembers its size, and machine
 groups remember their folds. Agent groups fold for the current session.
 
 Herdr also ships `terminals` ("Terminals", with tabs in the title bar and
@@ -638,7 +641,11 @@ The tab block says how each pane of the shown tab is wrapped:
   Keep an opted-in header mod's content inside its header row.
   The mod's own background still draws over the app's fill. `position`: `top` or
   `bottom`; `reveal: "hover"` shows it only while the pointer is on the pane,
-  drawn over the terminal so the terminal never resizes. The shipped `pane`
+  drawn over the terminal so the terminal never resizes. `reveal: "overlay"`
+  draws it over the terminal all the time, with no program background band:
+  the mod shows only what should show and takes the pointer only where it
+  has handlers (stop a button's press with `on_mouse_down` so the program
+  below doesn't get it too). The shipped `pane`
   mod keeps its divider on the terminal-facing edge and reads the frame
   position from `layout()`.
 - `lone: true` frames a tab's only pane too (default: only when split).

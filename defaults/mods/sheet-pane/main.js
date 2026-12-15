@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { panes, props, run, theme, home } from "herdr";
+import { panes, props, run, theme, home, layoutOptions } from "herdr";
 
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -50,6 +50,42 @@ export default class Pane extends View {
       .child(svg(`mods/pane/${icon}.svg`).size(14));
   }
 
+  // Compact panes (`main`'s option): this header lies over the terminal's top right
+  // corner instead of taking a row. A working agent's spinner always shows there; the
+  // pane's buttons and its other status marks show while the pointer is on them. Only
+  // that corner takes the pointer: clicks anywhere else reach the terminal.
+  compact(t, p, pane, plate) {
+    const st = p.status;
+    return h_flex()
+      .size_full()
+      .justify_end()
+      .items_start()
+      .pt(3)
+      .pr(6)
+      .gap(4)
+      .child(h_flex()
+        .id(`ph-tools-${pane}`)
+        .flex_none()
+        .h(22)
+        .px(2)
+        .gap(2)
+        .items_center()
+        .rounded(6)
+        .opacity(this.hovered ? 1 : 0)
+        .when(this.hovered, el => el.bg(plate))
+        .on_hover((hovered, cx) => { this.hovered = hovered; cx.notify(); })
+        // A press on the buttons is theirs, not the program's below.
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .when(st === "blocked", el => el.child(div().flex_none().px(6).h(18).flex().items_center().rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).child("Needs you")))
+        .when(st === "done", el => el.child(div().size(7).mx(4).flex_none().rounded(4).bg(t.done)))
+        .child(this.button(t, `ph-r-${pane}`, "split-right", "pane.split", { direction: "right", pane }))
+        .child(this.button(t, `ph-d-${pane}`, "split-down", "pane.split", { direction: "down", pane }))
+        .child(this.button(t, `ph-z-${pane}`, p.zoomed ? "unzoom" : "zoom", "pane.zoom", { pane }))
+        .child(this.button(t, `ph-x-${pane}`, "close", "pane.close", { pane })))
+      .when(st === "working", el => el.child(div().flex_none().size(22).flex().items_center().justify_center().rounded(11).bg(plate)
+        .child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900))));
+  }
+
   render() {
     const pane = props()?.pane;
     const all = panes();
@@ -58,6 +94,7 @@ export default class Pane extends View {
     const base = theme();
     const background = p.program_background;
     const t = background ? programInk(base, background) : base;
+    if (layoutOptions().compact_panes === true) return this.compact(t, p, pane, background ?? base.background);
     // A program that sets no title leaves the terminal's address ("t16"): that isn't a name.
     const title = p.title && p.title !== p.terminal && !/^t\d+$/.test(p.title) ? p.title : null;
     const name = p.name || ((p.program?.agent || p.program?.shell) && p.program.name) || title || p.program?.name || "terminal";
