@@ -1122,6 +1122,13 @@ What's about the user, never a look:
   colors in their bright counterparts (colors 8-15), as VTE terminals' "Show bold
   text in bright colors" does; plain text and backgrounds keep their colors.
   `false` (default) leaves colors as programs set them. Changes apply immediately.
+- `black_is_background`: `true`, on a dark theme, shows the theme's terminal
+  background where a program paints a darker one (pure black, or a near-black
+  canvas such as Copilot CLI's `#0d1117`), as a cell background or as the
+  terminal's own background, so a program with its own black screen blends with
+  the other panes. Shades lighter than the theme's background and black text stay;
+  a light theme keeps them all. `false` (default) leaves colors as programs set
+  them. Changes apply immediately.
 - `scrollback_lines`: lines of history each terminal keeps, up to `1000000`
   (unset: 10000, in at most 10 MB). A set value allows about 2 KB of memory
   a line. Herdr also asks the core for that many lines when it reopens a
