@@ -9,7 +9,7 @@
 // its terminal (peek); one kept in a pane of its own is focused there.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, HoverCard } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, hc } from "herdr";
 import { icon, ending, clock, conversationOf, shownName } from "./util.js";
 import { initConversation, conversationView } from "./conversation.js";
@@ -33,7 +33,18 @@ function toggleSidebar() {
   if (!narrow()) setShared("sidebar.width", width);
   // Mods edited before the rail went by width still read the flag.
   setShared("sidebar.collapsed", !narrow());
-  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 44 });
+  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 64 });
+}
+
+// What agents on its machine call an agent (`hc send t7g ...`): its terminal's address
+// without the machine, which the row or its space's header names.
+const codename = (address) => address.split("/").pop();
+
+// The machine an address is on as a person reads it (`vps/t7`): null for this computer, and
+// for one added by its IP address, which says less than the space's name next to it.
+function machineLabel(address) {
+  const name = address.includes("/") ? address.split("/")[0] : null;
+  return name && /^(\d+\.){3}\d+$|:.*:/.test(name) ? null : name;
 }
 
 // Drops what an agent puts before its title: a status glyph or spinner and the separator
@@ -41,6 +52,22 @@ function toggleSidebar() {
 // Stops at an opening bracket or quote, so a title that starts with one ("[web] login") keeps it,
 // and at an emoji ("🔴 login", "❤️ deploy"), except for known status marks.
 const clean = (s) => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?!(?:\p{Emoji}\uFE0F|[#*]\u20E3))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u, "").trim();
+
+// An agent's title without what its program adds around the name: Codex its folder
+// ("fix login | api"), Copilot itself ("fix login - GitHub Copilot"). Empty: no name yet.
+function bareTitle(title, program) {
+  if (program?.key === "codex") return title.replace(/ \| [^|]*$/, "");
+  if (program?.key === "copilot") return title.replace(/(^| - )GitHub Copilot$/, "");
+  return title;
+}
+
+// What hovering an agent in the rail says, short and the same for every program: its
+// name (its program until it has one), space, machine. `own` is what the list calls it.
+function hoverName(a, own, machine) {
+  const name = own === clean(a.title) ? bareTitle(own, a.program) : /^\d+$/.test(own) ? "" : own;
+  const same = machine?.toLowerCase() === a.space_name?.toLowerCase();
+  return [(name !== a.space_name && name) || a.program?.name, a.space_name, same ? null : machine].filter(Boolean).join(" \u00b7 ");
+}
 
 function leadPanes(all) {
   const leads = new Map();
@@ -323,6 +350,11 @@ export default class Agents extends View {
     return shownName(k) || shownName({ name: known?.n }) || (k.program ?? known?.p)?.name || k.address;
   }
 
+  // The codename before a row's name ("t7g: fix login"), never cut: it's there to be typed.
+  code(t, address) {
+    return div().flex_none().text_color(t.dim).child(`${codename(address)}:`);
+  }
+
   progOf(k) {
     return k.program ?? this.progs[k.address]?.p ?? null;
   }
@@ -501,6 +533,7 @@ export default class Agents extends View {
     const st = kidStatus(k, this.listed);
     const pic = icon(k.program, 14, t.foreground);
     const on = k.address === shown;
+    const name = this.nameOf(k);
     const when = this.kidAt?.[k.address]?.at;
     return h_flex()
       .id(`sub-${k.address}`)
@@ -517,7 +550,9 @@ export default class Agents extends View {
       .on_click(() => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.look(k, st, asker)))
       .children(connectors(t, s.lines))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
-      .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(this.nameOf(k)))
+      // Without a name of its own it goes by its address already.
+      .when(name !== k.address, (el) => el.child(this.code(t, k.address).mr(5)))
+      .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(name))
       .when(Boolean(when), (el) => el.child(div().flex_none().ml(6).mr(8).text_size(11).text_color(t.dim).child(duration(now - when))))
       .child(this.status(t, { status: st }, compact));
   }
@@ -611,12 +646,15 @@ export default class Agents extends View {
       const pic = icon(a.program, 16, t.foreground);
       const more = detail.get(a.address);
       // An agent on another machine (`vps/t7`) says which; under a space header, the header does.
-      const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
+      const machine = machineLabel(a.address);
+      // Its own name: an automatic tab number says nothing.
+      const own = more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
       if (collapsed) {
-        return h_flex()
+        // The widest codename (four characters, 33px) fits beside the status in a rail 64 wide.
+        const cell = h_flex()
           .id(`ag-${a.address}`)
           .h(26)
-          .mx(6)
+          .mx(4)
           .px(2)
           .rounded(6)
           .flex_none()
@@ -625,8 +663,14 @@ export default class Agents extends View {
           .when(a.focused, (el) => el.bg(t.selected))
           .hover((s) => s.bg(t.hover))
           .on_click(() => run("pane.focus", { pane: a.pane }))
-          .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1)))
+          .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_size(11).text_color(a.focused ? t.foreground : t.muted).child(codename(a.address)))
           .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true)));
+        // No room for its icon and name, and no space header above: hovering shows them.
+        // At once (a tooltip waits half a second), and beside the row, off the ones below it.
+        return HoverCard.new(`tip-${a.address}`).open_delay(0).close_delay(0).anchor("left_center").trigger(cell)
+          .content(h_flex().px(8).py(4).gap(7).items_center().rounded(6).bg(t.popover).border(1).border_color(t.border)
+            .whitespace_nowrap().text_size(12).text_color(t.foreground)
+            .when(Boolean(pic), (el) => el.child(pic)).child(hoverName(a, own, machine)));
       }
       const when = this.since(a);
       const idle = a.status === "idle" && !a.focused;
@@ -648,10 +692,10 @@ export default class Agents extends View {
           cx.notify();
         })
         .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(13));
-      // Under a space header the space goes without saying; an automatic tab number says nothing.
+      // Under a space header the space goes without saying.
       // Without a space header above (priority, pinned) the row names its space.
       const full = byPriority || isPinned;
-      const name = full ? a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
+      const name = full ? a.space_name || label(a) : own;
       return h_flex()
         .id(`ag-${a.address}`)
         .px(8)
@@ -671,6 +715,7 @@ export default class Agents extends View {
         .on_click(() => run("pane.focus", { pane: a.pane }))
         .when(Boolean(pic), el => el.child(pic))
         .child(h_flex().flex_1().min_w(0).gap(5).items_center()
+          .child(this.code(t, a.address))
           .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
           .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`)))
           .when(done.length > 0, el => el.child(this.doneBadge(t, a, done, open))))
@@ -688,7 +733,7 @@ export default class Agents extends View {
       const id = byPriority ? `sec-${r}` : `sp-${a.space}`;
       if (groups.at(-1)?.id === id) groups.at(-1).members.push(a);
       else groups.push({ id, label: byPriority ? SECTION[r] : a.space_name || "", status: byPriority ? SECTION_STATUS[r] : null, members: [a],
-        machine: !byPriority && a.address.includes("/") ? a.address.split("/")[0] : null });
+        machine: byPriority ? null : machineLabel(a.address) });
     }
 
     // A group's header; it folds the group. Folded, it says how many and the most urgent state.

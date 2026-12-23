@@ -172,7 +172,12 @@ the highlighted line shows where it will land.
   if no ancestor has a pane there. Keep is hidden if that machine has no space.
   `terminals()` lists live terminals only; the `agents` mod shows the running
   ones under their agent, always, each with how long it has been in its state
-  (working 12m), and gets finished ones from `hc ls --all --json`:
+  (working 12m). Before each name stands the agent's codename (`t7g:`), its
+  terminal's address without the machine: what agents on the same machine use to
+  reach it (`hc send t7g "..."`); the narrow rail shows only that and the
+  status, and on hover its icon and "name · space · machine", whatever the program (its
+  program's name until it has one; a machine added by its IP address isn't
+  named in this list, only its space). It gets finished ones from `hc ls --all --json`:
   their agent's row counts them ("18 done", failures in red) while the core keeps
   them. The count unfolds them, the newest five first (the rest, and Clear all, a
   click further); clicking the row itself only goes to the agent. Hovering one
@@ -703,7 +708,7 @@ A small layout using the retained sidebar and tab mods:
 Sidebar on the right: swap the two children of `root`. No sidebar: set
 `"hidden": true` on `sidebar` (the user can toggle it: `ctrl-shift-b`).
 Narrower than 160px, the sidebar mods draw a compact rail; folding resizes
-`sidebar` to 44 (76 on macOS, room for the traffic lights). On macOS,
+`sidebar` to 64 (76 on macOS, room for the traffic lights). On macOS,
 the tabs also leave room for the window buttons when the sidebar is narrower.
 
 ### Layouts and mods other people made

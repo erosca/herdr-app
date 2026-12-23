@@ -6,7 +6,8 @@ const modules = await Promise.all(["util.js", "thread.js", "conversation.js", "m
   .map((file) => readFile(new URL(`../defaults/mods/agents/${file}`, import.meta.url), "utf8")));
 const source = modules.join("\n").replace(/^import .*;\n/gm, "").replace(/^export (default )?/gm, "");
 
-function harness(pins: string[], globals: Record<string, unknown> = {}) {
+function harness(pins: string[], given: Record<string, unknown> = {}) {
+  const globals: Record<string, unknown> = { HoverCard: { new: element }, ...given };
   const data = new Map([["pins", JSON.stringify(pins)]]);
   const writes: unknown[] = [];
   const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v), removeItem: (k: string) => data.delete(k) };
@@ -108,6 +109,9 @@ function element() {
       if (method === "id") node.id = args[0];
       if (method === "on_click") (node as any).click = args[0];
       if (method === "bg") (node as any).bg = args[0];
+      if (method === "trigger") node.children.push(args[0].node);
+      // A hover card's words, kept on what it opens from: not on screen until then.
+      if (method === "content") { node.children[0].tip = textOf(args[0].node).trim(); node.children[0].card = args[0].node; }
       if (method === "child") node.children.push(args[0]?.node ?? args[0]);
       if (method === "children") node.children.push(...args[0].map((child: any) => child?.node ?? child));
       if (method === "when" && args[0]) args[1](el);
@@ -235,11 +239,87 @@ for (const sort of ["priority", "grouped"]) for (const named of [false, true]) t
   expect(rows().get("ag-t0")).toContain(named ? "Named tab" : "Alpha task");
 });
 
+for (const sort of ["priority", "grouped"]) test(`${sort}: each agent and running sub-agent shows its codename before its name`, () => {
+  const { texts } = keptRender(sort, { kept: [{ address: "vm/t9", parent: "t1" }], paneless: [{ address: "vm/t7g", parent: "t1" }], pinned: ["vm/t9"] });
+  expect(texts.get("ag-t1")).toMatch(/^t1: +(Project|Task t1)/);
+  // On another machine: the part agents there use, not the whole address.
+  expect(texts.get("ag-vm/t9")).toMatch(/^t9: /);
+  expect(texts.get("sub-vm/t7g")).toMatch(/t7g: +Claude/);
+  expect(texts.get("sub-vm/t7g")).not.toContain("vm/t7g");
+});
+
+for (const sort of ["priority", "grouped"]) test(`${sort}: a machine shows by its name, never by an IP address`, () => {
+  const shown = (machine: string, width: number) => {
+    const { all, tips } = keptRender(sort, { width, kept: [{ address: `${machine}/t9`, parent: "t1" }], pinned: [`${machine}/t9`], title: "Fix login" });
+    return `${all} ${[...tips.values()].join(" ")}`;
+  };
+  for (const width of [64, 268]) {
+    expect(shown("vps", width)).toContain("vps");
+    for (const ip of ["10.34.147.145", "fd00::1"]) {
+      expect(shown(ip, width)).not.toContain(ip);
+      expect(shown(ip, width)).toContain("t9");
+    }
+  }
+  expect(shown("10.34.147.145", 64)).toContain("Fix login \u00b7 Project");
+});
+
+test("the rail's hover card starts with the program's icon, as the wide list's row does", () => {
+  const card = (icon: string | null) => {
+    const program = { name: "Codex", key: "codex", agent: true, icon, tint: false };
+    const a = { address: "vm/t3jn", pane: "p1", tab: "tab1", space: "s1", space_name: "vm", program, title: "GASK | gask", status: "idle", seq: 1 };
+    const picture = (src: string) => { const el = element(); el.node.children.push(`<${src}>`); return el; };
+    const { agents } = harness([], {
+      agents: () => [a], terminals: () => [{ ...a, state: "live", labels: {} }], panes: () => [{ ...a, terminal: a.address }], focused: () => null,
+      spaces: () => [{ tabs: [{ id: "tab1", name: "1", named: false }] }], layout: () => ({ id: "sidebar", size: { px: 64 } }),
+      shared: () => "grouped", theme: () => ({}), setAgentOrder() {}, div: element, v_flex: element, h_flex: element, svg: picture, image: picture, img: picture,
+    });
+    let found: any;
+    const walk = (node: any) => { if (node?.id === "ag-vm/t3jn") found = node.card; (node?.children ?? []).forEach(walk); };
+    walk(agents.render({}).node);
+    return textOf(found);
+  };
+  expect(card("icons/codex.svg")).toMatch(/^<icons\/codex\.svg> GASK \u00b7 vm$/);
+  expect(card(null)).toBe("GASK \u00b7 vm");
+});
+
+test("hovering names every program's agents the same way", () => {
+  const hoverName = new Function("View", `${source}; return hoverName;`)(class {});
+  const programs = { claude: "Claude Code", codex: "Codex", copilot: "Copilot" };
+  const tip = (key: keyof typeof programs, title: string, own?: string) =>
+    hoverName({ program: { key, name: programs[key] }, title, space_name: "vm" }, own ?? title.replace(/^\u2807 /, ""), null);
+  expect(tip("claude", "GASK")).toBe("GASK \u00b7 vm");
+  expect(tip("codex", "\u2807 GASK | gask")).toBe("GASK \u00b7 vm");
+  expect(tip("codex", "a | b | gask")).toBe("a | b \u00b7 vm");
+  expect(tip("copilot", "PERF ci meta/flat - GitHub Copilot")).toBe("PERF ci meta/flat \u00b7 vm");
+  // No name yet: its program stands in, never an automatic tab number.
+  expect(tip("copilot", "GitHub Copilot")).toBe("Copilot \u00b7 vm");
+  expect(tip("claude", "Claude Code", "1")).toBe("Claude Code \u00b7 vm");
+  // A tab someone named is theirs, whatever it looks like.
+  expect(tip("codex", "GASK | gask", "api | review")).toBe("api | review \u00b7 vm");
+});
+
+test("a sub-agent without a name shows its address once", () => {
+  const { agents } = harness([], { div: element, svg: element, h_flex: element });
+  agents.listed = new Map();
+  const live = { address: "vm/t3", parent: "vm/t1", labels: {}, state: "live", status: "working" };
+  expect(textOf(agents.subRow({}, { t: live, lines: [] }, null, false, "Codex", Date.now()).node).trim()).toBe("vm/t3");
+});
+
+for (const sort of ["priority", "grouped"]) test(`${sort}: the rail shows each agent's codename, and its name on hover`, () => {
+  const { texts, tips } = keptRender(sort, { width: 64, kept: [{ address: "vm/t50p", parent: "t1" }] });
+  expect(texts.get("ag-t1")!.trim()).toBe("t1");
+  expect(texts.get("ag-vm/t50p")!.trim()).toBe("t50p");
+  expect(tips.get("ag-t1")).toBe("Task t1 \u00b7 Project");
+  expect(tips.get("ag-vm/t50p")).toBe("Task vm/t50p \u00b7 Project \u00b7 vm");
+  // Alone in a tab named like its space, it has no name of its own.
+  expect(keptRender(sort, { width: 64, kept: [] }).tips.get("ag-t1")).toBe("Claude \u00b7 Project");
+});
+
 // A kept sub-agent: started by t1 (`hc run`), then given a pane (`terminal.keep`).
-function keptRender(sort: string, { width = 268, kept = [{ address: "t3", parent: "t1" }], paneless = [] as { address: string; parent: string }[], pinned = [] as string[], statuses = {} as Record<string, string>, others = [] as string[] } = {}) {
+function keptRender(sort: string, { width = 268, kept = [{ address: "t3", parent: "t1" }], paneless = [] as { address: string; parent: string }[], pinned = [] as string[], title = "", statuses = {} as Record<string, string>, others = [] as string[] } = {}) {
   const program = { name: "Claude", key: "claude", agent: true };
   const status = (address: string) => statuses[address] ?? "working";
-  const row = (address: string, seq: number) => ({ address, pane: `p-${address}`, tab: "tab1", space: "s1", space_name: "Project", program, title: `Task ${address}`, status: status(address), seq, pinned: pinned.includes(address) });
+  const row = (address: string, seq: number) => ({ address, pane: `p-${address}`, tab: "tab1", space: "s1", space_name: "Project", program, title: title || `Task ${address}`, status: status(address), seq, pinned: pinned.includes(address) });
   const list = [row("t1", 1), ...kept.map((k, i) => row(k.address, i + 2)), ...others.map((a, i) => row(a, i + 10))];
   const live = (address: string, parent: string | null) => ({ address, parent, state: "live", status: status(address), program, labels: {} });
   const orders: string[][] = [];
@@ -255,18 +335,20 @@ function keptRender(sort: string, { width = 268, kept = [{ address: "t3", parent
   const ids: string[] = [];
   const clicks = new Map<string, () => void>();
   const texts = new Map<string, string>();
+  const tips = new Map<string, string>();
   const walk = (node: any) => {
-    if (node?.id) { ids.push(node.id); texts.set(node.id, textOf(node)); if (node.click) clicks.set(node.id, node.click); }
+    if (node?.id) { ids.push(node.id); if (node.tip) tips.set(node.id, node.tip); texts.set(node.id, textOf(node)); if (node.click) clicks.set(node.id, node.click); }
     (node?.children ?? []).forEach(walk);
   };
-  walk(agents.render({}).node);
-  return { ids, clicks, writes, texts, order: orders[orders.length - 1] };
+  const root = agents.render({}).node;
+  walk(root);
+  return { all: textOf(root), ids, clicks, writes, texts, tips, order: orders[orders.length - 1] };
 }
 
 for (const sort of ["priority", "grouped"]) test(`${sort}: a kept sub-agent shows once, under its parent, and its row focuses its pane`, () => {
   const { ids, clicks, writes, texts, order } = keptRender(sort);
   expect(texts.get("ag-t1")).toContain("Project");
-  expect(texts.get("ag-t1")).not.toContain("t1");
+  expect(texts.get("ag-t1")).not.toContain("Task t1");
   expect(texts.get("sub-t3")).toContain("Claude");
   expect(texts.get("sub-t3")).not.toContain("Project");
   expect(ids).toContain("ag-t1");
@@ -285,7 +367,7 @@ for (const sort of ["priority", "grouped"]) test(`${sort}: a kept sub-agent unde
 });
 
 for (const sort of ["priority", "grouped"]) test(`${sort}: a kept sub-agent keeps its own row where no tree shows it`, () => {
-  expect(keptRender(sort, { width: 44 }).ids).toContain("ag-t3"); // the rail draws no trees
+  expect(keptRender(sort, { width: 64 }).ids).toContain("ag-t3"); // the rail draws no trees
   const pinned = keptRender(sort, { pinned: ["t3"] });
   expect(pinned.ids).toContain("ag-t3");
   expect(pinned.texts.get("ag-t1")).toContain("Task t1");
@@ -308,7 +390,7 @@ test("a kept sub-agent keeps its own done status; a pane-less one stays idle", (
   expect(kidStatus({ address: "t4", status: "working" }, listed)).toBe("working");
 });
 
-for (const width of [268, 44]) test(`the focused agent's row is marked as selected ${width < 160 ? "in the rail" : "in the wide list"}`, () => {
+for (const width of [268, 64]) test(`the focused agent's row is marked as selected ${width < 160 ? "in the rail" : "in the wide list"}`, () => {
   const program = { name: "Claude", key: "claude", agent: true };
   const list = ["t1", "t2"].map((address, i) => ({
     address, pane: `p-${address}`, tab: address, space: "s1", space_name: "Project",
