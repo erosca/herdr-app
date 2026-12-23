@@ -33,7 +33,7 @@ function toggleSidebar() {
   if (!narrow()) setShared("sidebar.width", width);
   // Mods edited before the rail went by width still read the flag.
   setShared("sidebar.collapsed", !narrow());
-  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 64 });
+  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 68 });
 }
 
 // What agents on its machine call an agent (`hc send t7g ...`): its terminal's address
@@ -142,6 +142,18 @@ const aside = (t) => mix(t.dim, t.muted, 0.6);
 // A name on one line, cut in the middle: names that start alike differ at the end
 // ("release ci linux", "release ci macos").
 const oneLine = (text) => div().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(text);
+
+// The color most of a program's icon has. One drawn in the text color (`tint`) has none of its
+// own, nor has one missing here: their bar is in it too, a little dimmed.
+// Kimi's is white but for a dot in Antigravity's blue: teal tells it from all the blues.
+const HUES = { claude: "#d97757", codex: "#8ab8ff", antigravity: "#3186ff", kimi: "#4dd6d0", amp: "#f34e3f", crush: "#ff6daa", kiro: "#9046ff", pig: "#48a381" };
+// A row, h high, with a bar at its left edge that says which program the agent runs. The one on
+// screen stands out as the active app does in a panel, by a light fill, there under the pointer too.
+function agentRow(t, h, program, on, blocked) {
+  const [rest, over] = on ? [t.foreground + "38", t.foreground + "47"] : blocked ? [t.blocked + "26", t.blocked + "38"] : [null, t.hover];
+  return h_flex().relative().when(Boolean(rest), (el) => el.bg(rest)).hover((s) => s.bg(over))
+    .child(div().absolute().left(0).top((h - 14) / 2).w(3).h(14).rounded(2).bg(HUES[program?.key] ?? mix(t.foreground, t.chrome, 0.175)));
+}
 
 // The tree lines in front of a sub-row: one 13 px column per level.
 function connectors(t, lines) {
@@ -374,12 +386,10 @@ export default class Agents extends View {
     return shownName(k) || shownName({ name: known?.n }) || (k.program ?? known?.p)?.name || k.address;
   }
 
-  // The codename, in the names' own font and a column of its own, so the names line up. Never
-  // cut, it's there to be typed.
-  code(t, address, size, color, strong = false) {
-    return div().flex_none().min_w(Math.ceil(2.6 * size)).whitespace_nowrap().text_size(size).text_color(color)
-      .when(strong, (el) => el.font_medium())
-      .child(codename(address));
+  // The codename, there to be typed: never cut and always the same grey, in the headers' weight.
+  // Its column lines the names up.
+  code(t, address, size) {
+    return div().flex_none().min_w(Math.ceil(2.6 * size)).whitespace_nowrap().text_size(size).font_medium().text_color(t.muted).child(codename(address));
   }
 
   progOf(k) {
@@ -564,10 +574,9 @@ export default class Agents extends View {
     const name = this.nameOf(k);
     const when = this.kidAt?.[k.address]?.at;
     const go = () => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.look(k, st, asker));
-    const ink = on || st === "blocked" ? t.foreground : t.muted;
     // In the rail: whose tree this is, as a pinned sub-agent's own helpers are in two.
-    if (rail) return this.railRow(t, { card: `${rail}-${k.address}`, id: `sub-${k.address}`, address: k.address, h: 26, on, status: st, ink, pic, name, when, now, go });
-    return h_flex()
+    if (rail) return this.railRow(t, { card: `${rail}-${k.address}`, id: `sub-${k.address}`, address: k.address, program: k.program, h: 26, on, status: st, pic, name, when, now, go });
+    return agentRow(t, 26, k.program, on, st === "blocked")
       .id(`sub-${k.address}`)
       .pl(39)
       .pr(8)
@@ -577,31 +586,26 @@ export default class Agents extends View {
       .gap(0)
       .items_center()
       .text_size(12.5)
-      .when(st === "blocked", (el) => el.bg(t.blocked + "26"))
-      .when(on, (el) => el.bg(t.raised))
-      .hover((s) => s.bg(t.hover))
       .on_click(go)
       .children(connectors(t, s.lines))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
       // Without a name of its own it goes by its address already.
-      .when(name !== k.address, (el) => el.child(this.code(t, k.address, 12, ink).mr(7)))
+      .when(name !== k.address, (el) => el.child(this.code(t, k.address, 12).mr(7)))
       .child(h_flex().flex_1().min_w(0).text_color(on || st === "blocked" ? t.foreground : t.muted).child(oneLine(name)))
-      .child(h_flex().w(26).ml(4).mr(8).flex_none().justify_end().text_size(11).text_color(aside(t)).child(when ? duration(now - when) : ""))
+      .child(h_flex().w(26).ml(4).mr(8).flex_none().justify_end().text_size(11).text_color(on ? t.muted : aside(t)).child(when ? duration(now - when) : ""))
       .child(this.status(t, st));
   }
 
   // An agent in the rail: as high as its row in the wide list, so folding the sidebar moves
   // none. Its icon, name and state in words show on hover, at once (a tooltip waits half a
   // second) and beside the row, off the ones below it.
-  railRow(t, { card, id, address, h, on, status, ink, pic, name, when, now, go }) {
+  railRow(t, { card, id, address, program, h, on, status, pic, name, when, now, go }) {
     const loud = status === "blocked" || status === "done";
-    // Four characters and the mark fit in a rail 64 wide, clear of the scrollbar.
-    const cell = h_flex().id(id).h(h).ml(3).mr(6).pl(5).pr(4).rounded(7).flex_none().items_center().justify_between().cursor_pointer()
-      .when(status === "blocked", (el) => el.bg(t.blocked + "26"))
-      .when(on, (el) => el.bg(t.selected))
-      .hover((s) => s.bg(t.hover))
+    // Four characters and the mark fit in a rail 68 wide, clear of the scrollbar, with the same
+    // margin on both sides.
+    const cell = agentRow(t, h, program, on, status === "blocked").id(id).h(h).mx(4).pl(8).pr(4).rounded(7).flex_none().items_center().justify_between().cursor_pointer()
       .on_click(go)
-      .child(this.code(t, address, 12, ink, loud))
+      .child(this.code(t, address, 12))
       .child(this.status(t, status));
     const state = [STATE[status], when ? duration(now - when) : null].filter(Boolean).join(", ");
     return HoverCard.new(`tip-${card}`).open_delay(0).close_delay(0).anchor("left_center").trigger(cell)
@@ -708,12 +712,11 @@ export default class Agents extends View {
       const when = this.since(a);
       const loud = a.status === "blocked" || a.status === "done";
       const idle = a.status === "idle" && !a.focused;
-      const ink = idle ? t.muted : t.foreground;
       const go = () => run("pane.focus", { pane: a.pane });
       const isPinned = a.pinned;
       // Without a space header above (priority, pinned) the row names its space too.
       const full = byPriority || isPinned;
-      if (collapsed) return this.railRow(t, { card: a.address, id: `ag-${a.address}`, address: a.address, h: 30, on: a.focused, status: a.status, ink, pic,
+      if (collapsed) return this.railRow(t, { card: a.address, id: `ag-${a.address}`, address: a.address, program: a.program, h: 30, on: a.focused, status: a.status, pic,
         name: hoverName(a, label(a), machine, full), when, now, go });
       const pin = div()
         .id(`pin-${a.address}`)
@@ -733,7 +736,7 @@ export default class Agents extends View {
         })
         .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(13));
       const name = ownName(a, label(a)) || a.program?.name || label(a);
-      return h_flex()
+      return agentRow(t, 30, a.program, a.focused, a.status === "blocked")
         .id(`ag-${a.address}`)
         .px(8)
         .h(30)
@@ -741,10 +744,7 @@ export default class Agents extends View {
         .rounded(8)
         .items_center()
         .gap(8)
-        .when(a.status === "blocked", (el) => el.bg(t.blocked + "26"))
-        .when(a.focused, (el) => el.bg(t.selected))
         .cursor_pointer()
-        .hover((s) => s.bg(t.hover))
         .on_hover((on, cx) => {
           if (on) this.hovered = a.address;
           else if (this.hovered === a.address) this.hovered = null;
@@ -752,7 +752,7 @@ export default class Agents extends View {
         })
         .on_click(go)
         .when(Boolean(pic), el => el.child(div().flex_none().opacity(idle ? 0.6 : 1).child(pic)))
-        .child(this.code(t, a.address, 12, ink, loud))
+        .child(this.code(t, a.address, 13))
         // Where both don't fit, the space gives way before the name does.
         .child(h_flex().flex_1().min_w(0).overflow_hidden().gap(6).items_center()
           .child(oneLine(name).text_color(idle ? t.muted : t.foreground).when(loud, (el) => el.font_medium()))
@@ -760,7 +760,7 @@ export default class Agents extends View {
           .when(done.length > 0, el => el.child(this.doneBadge(t, a, done, open))))
         .when(full && Boolean(machine), el => el.child(div().flex_none().max_w(60).truncate().text_size(10).text_color(aside(t)).child(machine)))
         // The pin takes the time's place, as wide: hovering moves nothing.
-        .child(h_flex().w(26).flex_none().justify_end().text_size(11).text_color(aside(t))
+        .child(h_flex().w(26).flex_none().justify_end().text_size(11).text_color(a.focused ? t.muted : aside(t))
           .child(this.hovered === a.address ? pin : when ? duration(now - when) : ""))
         .child(this.status(t, a.status));
     };
@@ -783,7 +783,7 @@ export default class Agents extends View {
       const top = g.members.reduce((m, a) => ((RANK[a.status] ?? 0) > (RANK[m] ?? 0) ? a.status : m), null);
       return h_flex()
         .id(g.id)
-        .mx(collapsed ? 6 : 0)
+        .mx(collapsed ? 4 : 0)
         .px(collapsed ? 0 : 8)
         .pt(7)
         .h(30)

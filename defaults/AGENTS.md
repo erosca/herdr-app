@@ -176,6 +176,8 @@ the highlighted line shows where it will land.
   terminal's address without the machine: what agents on the same machine use to
   reach it (`hc send t7g "..."`). Each state has its own mark: a "!" on a
   tinted row for blocked, a tick for done, a turning ring for working, nothing for idle.
+  The bar at a row's left edge has its program's icon color (a dimmed text color for icons
+  without one), and the agent on screen has a light fill.
   The top counts who needs the user and who is done; a click goes to the next one.
   The narrow rail keeps the same groups and rows at the same heights, with only the
   codename and mark; on hover, the icon, name and state in words, whatever the
@@ -712,7 +714,7 @@ A small layout using the retained sidebar and tab mods:
 Sidebar on the right: swap the two children of `root`. No sidebar: set
 `"hidden": true` on `sidebar` (the user can toggle it: `ctrl-shift-b`).
 Narrower than 160px, the sidebar mods draw a compact rail; folding resizes
-`sidebar` to 64 (76 on macOS, room for the traffic lights). On macOS,
+`sidebar` to 68 (76 on macOS, room for the traffic lights). On macOS,
 the tabs also leave room for the window buttons when the sidebar is narrower.
 
 ### Layouts and mods other people made
