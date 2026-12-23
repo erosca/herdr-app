@@ -172,12 +172,16 @@ the highlighted line shows where it will land.
   if no ancestor has a pane there. Keep is hidden if that machine has no space.
   `terminals()` lists live terminals only; the `agents` mod shows the running
   ones under their agent, always, each with how long it has been in its state
-  (working 12m). Before each name stands the agent's codename (`t7g:`), its
+  (12m). Before each name stands the agent's codename (`t7g`), its
   terminal's address without the machine: what agents on the same machine use to
-  reach it (`hc send t7g "..."`); the narrow rail shows only that and the
-  status, and on hover its icon and "name · space · machine", whatever the program (its
-  program's name until it has one; a machine added by its IP address isn't
-  named in this list, only its space). It gets finished ones from `hc ls --all --json`:
+  reach it (`hc send t7g "..."`). Each state has its own mark: a "!" on a
+  tinted row for blocked, a tick for done, a turning ring for working, nothing for idle.
+  The top counts who needs the user and who is done; a click goes to the next one.
+  The narrow rail keeps the same groups and rows at the same heights, with only the
+  codename and mark; on hover, the icon, name and state in words, whatever the
+  program (its program's name until it has one), and where no space header above says
+  it (pinned, or sorted by state) "name · space · machine". A machine added by its IP
+  address isn't named in this list, only its space. It gets finished ones from `hc ls --all --json`:
   their agent's row counts them ("18 done", failures in red) while the core keeps
   them. The count unfolds them, the newest five first (the rest, and Clear all, a
   click further); clicking the row itself only goes to the agent. Hovering one
@@ -255,7 +259,7 @@ the sidebar to a rail or hides it. Space marks shows each space as a
 color dot or as a colored square with its first letter or leading emoji,
 also on the rail. The Helpers setting applies to layouts that use the
 `sheet-side` agents list. In this build, `main` always shows running
-helpers in the expanded sidebar. These choices are saved under
+helpers. These choices are saved under
 `settings.json`'s `layouts.main` as `pane_gaps`, `compact_panes`,
 `sidebar_button`, `space_marks` and `helpers`. The sidebar remembers its size, and machine
 groups remember their folds. Agent groups fold for the current session.

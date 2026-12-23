@@ -53,20 +53,28 @@ function machineLabel(address) {
 // and at an emoji ("🔴 login", "❤️ deploy"), except for known status marks.
 const clean = (s) => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?!(?:\p{Emoji}\uFE0F|[#*]\u20E3))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u, "").trim();
 
-// An agent's title without what its program adds around the name: Codex its folder
-// ("fix login | api"), Copilot itself ("fix login - GitHub Copilot"). Empty: no name yet.
+// An agent's title without what its program adds around the name: Codex its folder and, while
+// it waits, a notice ("Action Required | fix login | api"), Copilot itself ("fix login -
+// GitHub Copilot"). Empty: no name yet.
 function bareTitle(title, program) {
-  if (program?.key === "codex") return title.replace(/ \| [^|]*$/, "");
+  if (program?.key === "codex") return title.replace(/^Action Required \| /, "").replace(/ \| [^|]*$/, "");
   if (program?.key === "copilot") return title.replace(/(^| - )GitHub Copilot$/, "");
   return title;
 }
 
-// What hovering an agent in the rail says, short and the same for every program: its
-// name (its program until it has one), space, machine. `own` is what the list calls it.
-function hoverName(a, own, machine) {
-  const name = own === clean(a.title) ? bareTitle(own, a.program) : /^\d+$/.test(own) ? "" : own;
+// An agent's own name, from what its tab or title calls it. Empty while it has none: an
+// automatic tab number says nothing.
+const ownName = (a, label) => label === clean(a.title) ? bareTitle(label, a.program) : /^\d+$/.test(label) ? "" : label;
+
+// What hovering an agent in the rail calls it, short and the same for every program: its
+// name (its program until it has one), and where no space header above says so (full), its
+// space and machine.
+function hoverName(a, label, machine, full) {
+  const own = ownName(a, label);
+  const name = (own !== a.space_name && own) || a.program?.name;
+  if (!full) return name || label;
   const same = machine?.toLowerCase() === a.space_name?.toLowerCase();
-  return [(name !== a.space_name && name) || a.program?.name, a.space_name, same ? null : machine].filter(Boolean).join(" \u00b7 ");
+  return [name, a.space_name, same ? null : machine].filter(Boolean).join(" \u00b7 ");
 }
 
 function leadPanes(all) {
@@ -104,6 +112,7 @@ const SORTS = [
 const sortOf = () => SORTS.find((s) => s.id === shared("agents.sort")) ?? SORTS[0];
 const SECTION = { 4: "Needs you", 3: "Done", 2: "Working", 1: "Idle" };
 const SECTION_STATUS = { 4: "blocked", 3: "done", 2: "working" };
+const STATE = { blocked: "waiting for you", done: "finished", working: "working", idle: "idle" };
 
 function duration(ms) {
   const m = Math.floor(ms / 60000);
@@ -118,6 +127,21 @@ const DONE_SHOWN = 5;
 
 // Finished sub-agents are shown unless switched off in the sort menu.
 const showFinished = () => shared("agents.finished") !== false;
+
+// Between two theme colors (`#rrggbb`), k of the way to the second.
+function mix(a, b, k) {
+  if (![a, b].every((c) => /^#[\da-f]{6}/i.test(c ?? ""))) return a;
+  const part = (c, i) => parseInt(c.slice(i, i + 2), 16);
+  return "#" + [1, 3, 5].map((i) => Math.round(part(a, i) * (1 - k) + part(b, i) * k).toString(16).padStart(2, "0")).join("");
+}
+// Themes pick their state colors for marks, and `dim` for asides: as small text they can be too
+// faint to read, so these lean towards the text color.
+const vivid = (t, status) => mix(t[status], t.foreground, 0.4);
+const aside = (t) => mix(t.dim, t.muted, 0.6);
+
+// A name on one line, cut in the middle: names that start alike differ at the end
+// ("release ci linux", "release ci macos").
+const oneLine = (text) => div().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(text);
 
 // The tree lines in front of a sub-row: one 13 px column per level.
 function connectors(t, lines) {
@@ -350,9 +374,12 @@ export default class Agents extends View {
     return shownName(k) || shownName({ name: known?.n }) || (k.program ?? known?.p)?.name || k.address;
   }
 
-  // The codename before a row's name ("t7g: fix login"), never cut: it's there to be typed.
-  code(t, address) {
-    return div().flex_none().text_color(t.dim).child(`${codename(address)}:`);
+  // The codename, in the names' own font and a column of its own, so the names line up. Never
+  // cut, it's there to be typed.
+  code(t, address, size, color, strong = false) {
+    return div().flex_none().min_w(Math.ceil(2.6 * size)).whitespace_nowrap().text_size(size).text_color(color)
+      .when(strong, (el) => el.font_medium())
+      .child(codename(address));
   }
 
   progOf(k) {
@@ -444,7 +471,8 @@ export default class Agents extends View {
   }
 
   since(a) {
-    return this.changed[a.address]?.at ?? 0;
+    // The core's time; one that has none (older, elsewhere): since this window noticed.
+    return a.since ?? this.changed[a.address]?.at ?? 0;
   }
 
   rank(a) {
@@ -528,13 +556,17 @@ export default class Agents extends View {
 
   // A running sub-agent: how long it has been in its state (working, waiting for you,
   // idle), as an agent's row says, next to the state.
-  subRow(t, s, shown, compact, asker, now) {
+  subRow(t, s, shown, asker, now, rail = null) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
     const pic = icon(k.program, 14, t.foreground);
     const on = k.address === shown;
     const name = this.nameOf(k);
     const when = this.kidAt?.[k.address]?.at;
+    const go = () => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.look(k, st, asker));
+    const ink = on || st === "blocked" ? t.foreground : t.muted;
+    // In the rail: whose tree this is, as a pinned sub-agent's own helpers are in two.
+    if (rail) return this.railRow(t, { card: `${rail}-${k.address}`, id: `sub-${k.address}`, address: k.address, h: 26, on, status: st, ink, pic, name, when, now, go });
     return h_flex()
       .id(`sub-${k.address}`)
       .pl(39)
@@ -545,27 +577,61 @@ export default class Agents extends View {
       .gap(0)
       .items_center()
       .text_size(12.5)
+      .when(st === "blocked", (el) => el.bg(t.blocked + "26"))
       .when(on, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
-      .on_click(() => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.look(k, st, asker)))
+      .on_click(go)
       .children(connectors(t, s.lines))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
       // Without a name of its own it goes by its address already.
-      .when(name !== k.address, (el) => el.child(this.code(t, k.address).mr(5)))
-      .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(name))
-      .when(Boolean(when), (el) => el.child(div().flex_none().ml(6).mr(8).text_size(11).text_color(t.dim).child(duration(now - when))))
-      .child(this.status(t, { status: st }, compact));
+      .when(name !== k.address, (el) => el.child(this.code(t, k.address, 12, ink).mr(7)))
+      .child(h_flex().flex_1().min_w(0).text_color(on || st === "blocked" ? t.foreground : t.muted).child(oneLine(name)))
+      .child(h_flex().w(26).ml(4).mr(8).flex_none().justify_end().text_size(11).text_color(aside(t)).child(when ? duration(now - when) : ""))
+      .child(this.status(t, st));
   }
 
-  // compact: a ! for blocked where a header already says "Needs you".
-  status(t, a, compact = false) {
-    const color = t[a.status] ?? t.dim;
-    if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
-    if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
-    if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
-    // Idle: a ring; done: a dot.
-    if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
-    return div().size(7).mx(3).flex_none().rounded(4).bg(a.status === "done" ? color : t.dim + "00");
+  // An agent in the rail: as high as its row in the wide list, so folding the sidebar moves
+  // none. Its icon, name and state in words show on hover, at once (a tooltip waits half a
+  // second) and beside the row, off the ones below it.
+  railRow(t, { card, id, address, h, on, status, ink, pic, name, when, now, go }) {
+    const loud = status === "blocked" || status === "done";
+    // Four characters and the mark fit in a rail 64 wide, clear of the scrollbar.
+    const cell = h_flex().id(id).h(h).ml(3).mr(6).pl(5).pr(4).rounded(7).flex_none().items_center().justify_between().cursor_pointer()
+      .when(status === "blocked", (el) => el.bg(t.blocked + "26"))
+      .when(on, (el) => el.bg(t.selected))
+      .hover((s) => s.bg(t.hover))
+      .on_click(go)
+      .child(this.code(t, address, 12, ink, loud))
+      .child(this.status(t, status));
+    const state = [STATE[status], when ? duration(now - when) : null].filter(Boolean).join(", ");
+    return HoverCard.new(`tip-${card}`).open_delay(0).close_delay(0).anchor("left_center").trigger(cell)
+      .content(h_flex().px(10).py(5).gap(9).items_center().rounded(8).bg(t.popover).border(1).border_color(t.border).whitespace_nowrap()
+        .when(Boolean(pic), (el) => el.child(pic))
+        .child(v_flex()
+          .child(div().text_size(12.5).font_medium().text_color(t.foreground).child(name))
+          .when(Boolean(state), (el) => el.child(div().text_size(11.5).text_color(loud ? vivid(t, status) : t.muted).child(state)))));
+  }
+
+  // One mark per state, told apart by its shape before its colour. Idle has none, there's
+  // nothing to see.
+  status(t, status) {
+    const slot = h_flex().size(14).flex_none().items_center().justify_center();
+    if (status === "blocked") return slot.rounded(4).bg(t.blocked).text_size(10.5).font_bold().text_color(t.chrome).child("!");
+    if (status === "working") return slot.child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900));
+    if (status === "done") return slot.child(svg("mods/workspace-chrome/check.svg").size(14).text_color(vivid(t, "done")));
+    return slot;
+  }
+
+  // How many wait for the person, or finished unseen: always in the same corner. A click
+  // goes to the next of them.
+  counter(t, status, all, words, short) {
+    const next = all[(all.findIndex((x) => x.on) + 1) % all.length];
+    return h_flex().id(`next-${status}`).h(22).min_w(22).px(short ? 5 : 7).flex_none().items_center().justify_center().rounded(6)
+      .bg(t[status] + "26").text_size(11.5).font_medium().text_color(vivid(t, status)).cursor_pointer()
+      .hover((s) => s.bg(t[status] + "40"))
+      .on_click(() => next.go())
+      .when(short, (el) => el.tooltip(`${all.length} ${words}`))
+      .child(short ? String(all.length) : `${all.length} ${words}`);
   }
 
   render(cx) {
@@ -585,7 +651,7 @@ export default class Agents extends View {
     this.track(list, now);
     // A kept sub-agent (one with a pane) is in agents() too: where a tree shows
     // it, it gets no row of its own, unless it's pinned.
-    const nested = new Set(collapsed ? [] : list.flatMap((a) => this.tree(all, a.address).map((s) => s.t.address)));
+    const nested = new Set(list.flatMap((a) => this.tree(all, a.address).map((s) => s.t.address)));
     list = list.filter((a) => a.pinned || !nested.has(a.address));
     const tabCounts = new Map();
     for (const a of list) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
@@ -601,17 +667,17 @@ export default class Agents extends View {
     setAgentOrder(list.map((a) => a.address));
 
     // An agent's row, the sub-agents still running under it (always), and when its done
-    // count is unfolded the done ones, the newest first.
-    const withKids = (a, i) => {
-      let subs = collapsed ? [] : this.tree(all, a.address);
+    // count is unfolded the done ones, the newest first (not in the rail: they're for reading).
+    const withKids = (a) => {
+      let subs = this.tree(all, a.address);
       const done = collapsed ? [] : this.threadsOf(a.address, subs);
       const open = done.length > 0 && this.openDone.has(a.address);
       // Unfolded, the live tree's line runs on to the done ones.
       if (open) subs = this.tree(all, a.address, [], true);
-      const r = row(a, i, done, open);
+      const r = row(a, done, open);
       // Who asked, as the conversation's request blocks say it: the agent, or a sub-agent.
       const askers = new Map([[a.address, a.program?.name || "Parent"], ...subs.map((s) => [s.t.address, this.nameOf(s.t)])]);
-      const rows = [r, ...subs.map((s) => this.subRow(t, s, shown, byPriority, askers.get(s.t.parent) ?? "Parent", now))];
+      const rows = [r, ...subs.map((s) => this.subRow(t, s, shown, askers.get(s.t.parent) ?? "Parent", now, collapsed ? a.address : null))];
       if (open) {
         const every = this.allDone.has(a.address);
         const listed = every ? done : done.slice(0, DONE_SHOWN);
@@ -623,9 +689,7 @@ export default class Agents extends View {
       return rows;
     };
 
-    // A row reads "space \u00b7 detail": the detail is a tab someone named or the
-    // agent's own title, never an automatic tab number unless two rows would
-    // otherwise read the same.
+    // An agent is called what someone named its tab, or its own title.
     // Read the pane snapshot once: every host read copies the whole list into JS.
     const leads = leadPanes(panes());
     const tabs = new Map(spaces().flatMap(s => s.tabs).map(tab => [tab.id, tab]));
@@ -635,46 +699,22 @@ export default class Agents extends View {
       return [a.address, tab ? title(many ? { ...tab, named: false } : tab, many ? a : leads.get(a.tab)) : (a.title || a.program?.name || "")];
     }));
     const label = (a) => labels.get(a.address);
-    const detail = new Map(list.map(a => [a.address, /^\d+$/.test(label(a)) ? null : label(a)]));
-    const seen = {};
-    for (const a of list) { const k = `${a.space_name}\u0000${detail.get(a.address) ?? ""}`; seen[k] = (seen[k] ?? 0) + 1; }
-    for (const a of list) {
-      if (detail.get(a.address) == null && seen[`${a.space_name}\u0000`] > 1) detail.set(a.address, label(a));
-    }
-
-    const row = (a, i, done = [], open = false) => {
+    // Too narrow for a row's space and the counters' words.
+    const short = collapsed || (find(layout(), "sidebar")?.size?.px ?? 268) < 230;
+    const row = (a, done = [], open = false) => {
       const pic = icon(a.program, 16, t.foreground);
-      const more = detail.get(a.address);
       // An agent on another machine (`vps/t7`) says which; under a space header, the header does.
       const machine = machineLabel(a.address);
-      // Its own name: an automatic tab number says nothing.
-      const own = more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
-      if (collapsed) {
-        // The widest codename (four characters, 33px) fits beside the status in a rail 64 wide.
-        const cell = h_flex()
-          .id(`ag-${a.address}`)
-          .h(26)
-          .mx(4)
-          .px(2)
-          .rounded(6)
-          .flex_none()
-          .items_center()
-          .gap(4)
-          .when(a.focused, (el) => el.bg(t.selected))
-          .hover((s) => s.bg(t.hover))
-          .on_click(() => run("pane.focus", { pane: a.pane }))
-          .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_size(11).text_color(a.focused ? t.foreground : t.muted).child(codename(a.address)))
-          .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true)));
-        // No room for its icon and name, and no space header above: hovering shows them.
-        // At once (a tooltip waits half a second), and beside the row, off the ones below it.
-        return HoverCard.new(`tip-${a.address}`).open_delay(0).close_delay(0).anchor("left_center").trigger(cell)
-          .content(h_flex().px(8).py(4).gap(7).items_center().rounded(6).bg(t.popover).border(1).border_color(t.border)
-            .whitespace_nowrap().text_size(12).text_color(t.foreground)
-            .when(Boolean(pic), (el) => el.child(pic)).child(hoverName(a, own, machine)));
-      }
       const when = this.since(a);
+      const loud = a.status === "blocked" || a.status === "done";
       const idle = a.status === "idle" && !a.focused;
+      const ink = idle ? t.muted : t.foreground;
+      const go = () => run("pane.focus", { pane: a.pane });
       const isPinned = a.pinned;
+      // Without a space header above (priority, pinned) the row names its space too.
+      const full = byPriority || isPinned;
+      if (collapsed) return this.railRow(t, { card: a.address, id: `ag-${a.address}`, address: a.address, h: 30, on: a.focused, status: a.status, ink, pic,
+        name: hoverName(a, label(a), machine, full), when, now, go });
       const pin = div()
         .id(`pin-${a.address}`)
         .flex_none()
@@ -692,10 +732,7 @@ export default class Agents extends View {
           cx.notify();
         })
         .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(13));
-      // Under a space header the space goes without saying.
-      // Without a space header above (priority, pinned) the row names its space.
-      const full = byPriority || isPinned;
-      const name = full ? a.space_name || label(a) : own;
+      const name = ownName(a, label(a)) || a.program?.name || label(a);
       return h_flex()
         .id(`ag-${a.address}`)
         .px(8)
@@ -703,7 +740,8 @@ export default class Agents extends View {
         .flex_none()
         .rounded(8)
         .items_center()
-        .gap(9)
+        .gap(8)
+        .when(a.status === "blocked", (el) => el.bg(t.blocked + "26"))
         .when(a.focused, (el) => el.bg(t.selected))
         .cursor_pointer()
         .hover((s) => s.bg(t.hover))
@@ -712,17 +750,19 @@ export default class Agents extends View {
           else if (this.hovered === a.address) this.hovered = null;
           cx.notify();
         })
-        .on_click(() => run("pane.focus", { pane: a.pane }))
-        .when(Boolean(pic), el => el.child(pic))
-        .child(h_flex().flex_1().min_w(0).gap(5).items_center()
-          .child(this.code(t, a.address))
-          .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().text_color(idle ? t.muted : t.foreground).child(name))
-          .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`)))
+        .on_click(go)
+        .when(Boolean(pic), el => el.child(div().flex_none().opacity(idle ? 0.6 : 1).child(pic)))
+        .child(this.code(t, a.address, 12, ink, loud))
+        // Where both don't fit, the space gives way before the name does.
+        .child(h_flex().flex_1().min_w(0).overflow_hidden().gap(6).items_center()
+          .child(oneLine(name).text_color(idle ? t.muted : t.foreground).when(loud, (el) => el.font_medium()))
+          .when(full && !short && Boolean(a.space_name) && a.space_name !== name, el => el.child(div().flex_shrink(1000).min_w(0).truncate().text_size(12).text_color(aside(t)).child(a.space_name)))
           .when(done.length > 0, el => el.child(this.doneBadge(t, a, done, open))))
-        .when(full && Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
-        .when(this.hovered === a.address, el => el.child(pin))
-        .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
-        .child(this.status(t, a, byPriority && !isPinned));
+        .when(full && Boolean(machine), el => el.child(div().flex_none().max_w(60).truncate().text_size(10).text_color(aside(t)).child(machine)))
+        // The pin takes the time's place, as wide: hovering moves nothing.
+        .child(h_flex().w(26).flex_none().justify_end().text_size(11).text_color(aside(t))
+          .child(this.hovered === a.address ? pin : when ? duration(now - when) : ""))
+        .child(this.status(t, a.status));
     };
 
     // Groups in list order: spaces (grouped) or priority sections. Agents of a
@@ -737,18 +777,22 @@ export default class Agents extends View {
     }
 
     // A group's header; it folds the group. Folded, it says how many and the most urgent state.
+    // The rail has it too, as high: with it every row below stays where it is.
     const header = (g) => {
       const open = !this.folded.has(g.id);
       const top = g.members.reduce((m, a) => ((RANK[a.status] ?? 0) > (RANK[m] ?? 0) ? a.status : m), null);
       return h_flex()
         .id(g.id)
-        .px(8)
-        .pt(8)
+        .mx(collapsed ? 6 : 0)
+        .px(collapsed ? 0 : 8)
+        .pt(7)
         .h(30)
         .flex_none()
-        .gap(6)
+        .gap(collapsed ? 3 : 6)
         .items_center()
-        .text_size(11)
+        .border_t(1)
+        .border_color(t.border)
+        .text_size(collapsed ? 10 : 11)
         .font_medium()
         .cursor_pointer()
         .hover((s) => s.text_color(t.foreground))
@@ -756,18 +800,29 @@ export default class Agents extends View {
           open ? this.folded.add(g.id) : this.folded.delete(g.id);
           cx.notify();
         })
-        .child(div().truncate().text_color(t[g.status] ?? t.dim).child(g.label))
-        .when(byPriority || !open, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
+        .when(collapsed, (el) => el.justify_center().tooltip([g.label, g.machine, `${g.members.length} ${g.members.length === 1 ? "agent" : "agents"}`].filter(Boolean).join(" \u00b7 ")))
+        .child(oneLine(g.label).text_color(g.status ? vivid(t, g.status) : aside(t)))
+        .when(!collapsed && (byPriority || !open), (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
         // A space on another machine names it once, here, rather than on each row.
-        .when(Boolean(g.machine), (el) => el.child(div().flex_none().text_size(10).font_normal().text_color(t.dim).child(g.machine)))
-        .child(div().flex_1())
-        .when(!open, (el) => el
-          .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
-          .child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));
+        .when(!collapsed && Boolean(g.machine), (el) => el.child(div().flex_none().text_size(10).font_normal().text_color(t.dim).child(g.machine)))
+        .when(!collapsed, (el) => el.child(div().flex_1()))
+        .when(!open && !byPriority && Boolean(top) && top !== "idle", (el) => el.child(this.status(t, top)))
+        .when(!open && !collapsed, (el) => el.child(svg("mods/workspace-chrome/chevron-right.svg").size(11).flex_none().text_color(t.dim)));
     };
-    const rows = collapsed
-      ? list.flatMap(withKids)
-      : groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
+    const rows = groups.flatMap((g) => [header(g), ...(this.folded.has(g.id) ? [] : g.members.flatMap(withKids))]);
+
+    // Everyone in list order, for the counters; a pinned sub-agent is in a tree as well.
+    const everyone = new Map();
+    for (const a of list) {
+      everyone.set(a.address, { status: a.status, on: a.focused, go: () => run("pane.focus", { pane: a.pane }) });
+      for (const { t: k } of this.tree(all, a.address)) if (!everyone.has(k.address)) everyone.set(k.address, { status: kidStatus(k, this.listed), on: k.address === shown,
+        go: () => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)) });
+    }
+    const of = (status) => [...everyone.values()].filter((x) => x.status === status);
+    const [waiting, finished] = [of("blocked"), of("done")];
+    const counters = h_flex().flex_none().gap(short ? 4 : 6)
+      .when(waiting.length > 0, (el) => el.child(this.counter(t, "blocked", waiting, waiting.length === 1 ? "needs you" : "need you", short)))
+      .when(finished.length > 0, (el) => el.child(this.counter(t, "done", finished, "done", short)));
 
     return v_flex()
       .size_full()
@@ -776,16 +831,18 @@ export default class Agents extends View {
       .border_t(1)
       .border_color(t.border)
       .text_size(13)
+      .when(collapsed, (el) => el.child(h_flex().h(41).pt(10).pb(9).flex_none().items_center().justify_center().child(counters)))
       .when(!collapsed, (el) =>
         el.child(
           h_flex()
-            .px(16)
+            .pl(16)
+            .pr(12)
             .h(41)
-            .pt(14)
-            .pb(5)
+            .pt(10)
+            .pb(9)
+            .gap(7)
             .flex_none()
             .items_center()
-            .justify_between()
             .child(div().text_size(11.5).font_medium().text_color(t.dim).child("Agents"))
             .child(
               div()
@@ -794,8 +851,10 @@ export default class Agents extends View {
                 .text_color(t.dim)
                 .hover((s) => s.text_color(t.foreground))
                 .on_click(() => openOverlay({ mod: "agents", kind: "popup", width: 200, height: 180, props: { sortMenu: true } }))
-                .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)),
-            ),
+                .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(13)),
+            )
+            .child(div().flex_1())
+            .child(counters),
         ),
       )
       .when(list.length === 0 && !collapsed, (el) =>

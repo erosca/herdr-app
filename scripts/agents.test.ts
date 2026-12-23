@@ -7,7 +7,7 @@ const modules = await Promise.all(["util.js", "thread.js", "conversation.js", "m
 const source = modules.join("\n").replace(/^import .*;\n/gm, "").replace(/^export (default )?/gm, "");
 
 function harness(pins: string[], given: Record<string, unknown> = {}) {
-  const globals: Record<string, unknown> = { HoverCard: { new: element }, ...given };
+  const globals: Record<string, unknown> = { HoverCard: { new: (id: string) => element().id(id) }, ...given };
   const data = new Map([["pins", JSON.stringify(pins)]]);
   const writes: unknown[] = [];
   const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v), removeItem: (k: string) => data.delete(k) };
@@ -109,9 +109,11 @@ function element() {
       if (method === "id") node.id = args[0];
       if (method === "on_click") (node as any).click = args[0];
       if (method === "bg") (node as any).bg = args[0];
+      if (method === "h") (node as any).h = args[0];
+      if (method === "spin") (node as any).spins = true;
       if (method === "trigger") node.children.push(args[0].node);
       // A hover card's words, kept on what it opens from: not on screen until then.
-      if (method === "content") { node.children[0].tip = textOf(args[0].node).trim(); node.children[0].card = args[0].node; }
+      if (method === "content") { node.children[0].tip = textOf(args[0].node).trim(); node.children[0].card = args[0].node; node.children[0].cardId = node.id; }
       if (method === "child") node.children.push(args[0]?.node ?? args[0]);
       if (method === "children") node.children.push(...args[0].map((child: any) => child?.node ?? child));
       if (method === "when" && args[0]) args[1](el);
@@ -139,7 +141,7 @@ test("main routes a running helper to its conversation with the earlier round", 
   const child = { parent: "vm/t1", labels, program: { key: "antigravity" } };
   agents.done = [{ ...child, address: "vm/t2", state: "finished" }];
   const live = { ...child, address: "vm/t3", state: "live", status: "working" };
-  const row = agents.subRow({}, { t: live, lines: [] }, null, false, "Codex", Date.now());
+  const row = agents.subRow({}, { t: live, lines: [] }, null, "Codex", Date.now());
   row.node.click();
   expect(writes).toEqual([]);
   expect(dialogs).toHaveLength(1);
@@ -239,12 +241,12 @@ for (const sort of ["priority", "grouped"]) for (const named of [false, true]) t
   expect(rows().get("ag-t0")).toContain(named ? "Named tab" : "Alpha task");
 });
 
-for (const sort of ["priority", "grouped"]) test(`${sort}: each agent and running sub-agent shows its codename before its name`, () => {
+for (const sort of ["priority", "grouped"]) test(`${sort}: each agent and running sub-agent shows its codename in a column before its name`, () => {
   const { texts } = keptRender(sort, { kept: [{ address: "vm/t9", parent: "t1" }], paneless: [{ address: "vm/t7g", parent: "t1" }], pinned: ["vm/t9"] });
-  expect(texts.get("ag-t1")).toMatch(/^t1: +(Project|Task t1)/);
+  expect(texts.get("ag-t1")).toMatch(/^ ?t1 +(Project|Task t1)/);
   // On another machine: the part agents there use, not the whole address.
-  expect(texts.get("ag-vm/t9")).toMatch(/^t9: /);
-  expect(texts.get("sub-vm/t7g")).toMatch(/t7g: +Claude/);
+  expect(texts.get("ag-vm/t9")).toMatch(/^ ?t9 /);
+  expect(texts.get("sub-vm/t7g")).toMatch(/t7g +Claude/);
   expect(texts.get("sub-vm/t7g")).not.toContain("vm/t7g");
 });
 
@@ -260,7 +262,7 @@ for (const sort of ["priority", "grouped"]) test(`${sort}: a machine shows by it
       expect(shown(ip, width)).toContain("t9");
     }
   }
-  expect(shown("10.34.147.145", 64)).toContain("Fix login \u00b7 Project");
+  expect(shown("10.34.147.145", 64)).toContain(sort === "priority" ? "Fix login \u00b7 Project" : "Fix login working");
 });
 
 test("the rail's hover card starts with the program's icon, as the wide list's row does", () => {
@@ -278,18 +280,21 @@ test("the rail's hover card starts with the program's icon, as the wide list's r
     walk(agents.render({}).node);
     return textOf(found);
   };
-  expect(card("icons/codex.svg")).toMatch(/^<icons\/codex\.svg> GASK \u00b7 vm$/);
-  expect(card(null)).toBe("GASK \u00b7 vm");
+  expect(card("icons/codex.svg")).toMatch(/^<icons\/codex\.svg> GASK idle/);
+  expect(card(null)).toMatch(/^GASK idle/);
 });
 
 test("hovering names every program's agents the same way", () => {
   const hoverName = new Function("View", `${source}; return hoverName;`)(class {});
   const programs = { claude: "Claude Code", codex: "Codex", copilot: "Copilot" };
   const tip = (key: keyof typeof programs, title: string, own?: string) =>
-    hoverName({ program: { key, name: programs[key] }, title, space_name: "vm" }, own ?? title.replace(/^\u2807 /, ""), null);
+    hoverName({ program: { key, name: programs[key] }, title, space_name: "vm" }, own ?? title.replace(/^\u2807 /, ""), null, true);
   expect(tip("claude", "GASK")).toBe("GASK \u00b7 vm");
   expect(tip("codex", "\u2807 GASK | gask")).toBe("GASK \u00b7 vm");
   expect(tip("codex", "a | b | gask")).toBe("a | b \u00b7 vm");
+  // Its name stays while it waits for the person.
+  expect(tip("codex", "Action Required | GASK | gask")).toBe("GASK \u00b7 vm");
+  expect(tip("codex", "Action Required | gask")).toBe("gask \u00b7 vm");
   expect(tip("copilot", "PERF ci meta/flat - GitHub Copilot")).toBe("PERF ci meta/flat \u00b7 vm");
   // No name yet: its program stands in, never an automatic tab number.
   expect(tip("copilot", "GitHub Copilot")).toBe("Copilot \u00b7 vm");
@@ -302,47 +307,92 @@ test("a sub-agent without a name shows its address once", () => {
   const { agents } = harness([], { div: element, svg: element, h_flex: element });
   agents.listed = new Map();
   const live = { address: "vm/t3", parent: "vm/t1", labels: {}, state: "live", status: "working" };
-  expect(textOf(agents.subRow({}, { t: live, lines: [] }, null, false, "Codex", Date.now()).node).trim()).toBe("vm/t3");
+  expect(textOf(agents.subRow({}, { t: live, lines: [] }, null, "Codex", Date.now()).node).trim()).toBe("vm/t3");
 });
 
-for (const sort of ["priority", "grouped"]) test(`${sort}: the rail shows each agent's codename, and its name on hover`, () => {
-  const { texts, tips } = keptRender(sort, { width: 64, kept: [{ address: "vm/t50p", parent: "t1" }] });
-  expect(texts.get("ag-t1")!.trim()).toBe("t1");
-  expect(texts.get("ag-vm/t50p")!.trim()).toBe("t50p");
-  expect(tips.get("ag-t1")).toBe("Task t1 \u00b7 Project");
-  expect(tips.get("ag-vm/t50p")).toBe("Task vm/t50p \u00b7 Project \u00b7 vm");
+for (const sort of ["priority", "grouped"]) test(`${sort}: the rail shows each agent's codename, and its name and state on hover`, () => {
+  const { texts, tips } = keptRender(sort, { width: 64, kept: [{ address: "vm/t50p", parent: "t9" }] });
+  expect(texts.get("ag-t1")!.trim()).toMatch(/^t1( |$)/);
+  expect(texts.get("ag-vm/t50p")!.trim()).toMatch(/^t50p( |$)/);
+  // Under a space header the space goes without saying; by state, or pinned, nothing else says it.
+  const where = (text: string) => sort === "priority" ? ` \u00b7 ${text}` : "";
+  expect(tips.get("ag-t1")).toStartWith(`Task t1${where("Project")} working, `);
+  expect(tips.get("ag-vm/t50p")).toStartWith(`Task vm/t50p${where("Project \u00b7 vm")} working, `);
+  expect(keptRender(sort, { width: 64, kept: [{ address: "vm/t50p", parent: "t9" }], pinned: ["t1"] }).tips.get("ag-t1")).toStartWith("Task t1 \u00b7 Project working, ");
   // Alone in a tab named like its space, it has no name of its own.
-  expect(keptRender(sort, { width: 64, kept: [] }).tips.get("ag-t1")).toBe("Claude \u00b7 Project");
+  expect(keptRender(sort, { width: 64, kept: [] }).tips.get("ag-t1")).toStartWith(`Claude${where("Project")} working, `);
+});
+
+for (const sort of ["priority", "grouped"]) test(`${sort}: folding the sidebar moves no row`, () => {
+  const options = { kept: [{ address: "t3", parent: "t1" }], paneless: [{ address: "t4", parent: "t3" }, { address: "t6", parent: "t1" }], pinned: ["t3"], statuses: { t6: "error" } };
+  const [wide, rail] = [268, 64].map((width) => keptRender(sort, { ...options, width }));
+  expect(wide.rows.length).toBeGreaterThan(5);
+  expect(rail.rows).toEqual(wide.rows);
+  // A pinned sub-agent is in its parent's tree too: two rows, each with its own hover card.
+  expect(new Set(rail.cards).size).toBe(rail.cards.length);
+});
+
+for (const width of [268, 64]) test(`the ring turns while an agent works, and only then ${width < 160 ? "in the rail" : "in the wide list"}`, () => {
+  const spins = (status: string) => keptRender("grouped", { width, kept: [], statuses: { t1: status } }).spins;
+  expect(["working", "blocked", "done", "idle"].map(spins)).toEqual([true, false, false, false]);
+});
+
+test("a row's time is the core's, not since this window noticed", () => {
+  const since = Date.now() - 4 * 60000 - 5000;
+  expect(keptRender("grouped", { kept: [], since }).texts.get("ag-t1")).toContain(" 4m ");
+  expect(keptRender("grouped", { kept: [], since, width: 64, statuses: { t1: "blocked" } }).tips.get("ag-t1")).toMatch(/waiting for you, 4m$/);
+  expect(keptRender("grouped", { kept: [] }).texts.get("ag-t1")).toContain(" <1m ");
+});
+
+for (const width of [268, 64]) test(`the counters say who waits and who finished, and go to the next one ${width < 160 ? "in the rail" : "in the wide list"}`, () => {
+  const statuses = { t1: "blocked", t3: "done", t4: "error" };
+  const { clicks, writes, texts, peeks } = keptRender("grouped", { width, statuses, paneless: [{ address: "t4", parent: "t1" }], focused: "t1" });
+  expect(texts.get("next-blocked")).toBe(width < 160 ? "2" : "2 need you");
+  expect(texts.get("next-done")).toBe(width < 160 ? "1" : "1 done");
+  clicks.get("next-done")!();
+  expect(writes).toContainEqual(["pane.focus", { terminal: "t3" }]);
+  // t1 is on screen already: the next one waiting is its helper, which has no pane.
+  clicks.get("next-blocked")!();
+  expect(peeks).toEqual(["t4"]);
+  expect(keptRender("grouped", { width }).ids.filter((id) => id.startsWith("next-"))).toEqual([]);
 });
 
 // A kept sub-agent: started by t1 (`hc run`), then given a pane (`terminal.keep`).
-function keptRender(sort: string, { width = 268, kept = [{ address: "t3", parent: "t1" }], paneless = [] as { address: string; parent: string }[], pinned = [] as string[], title = "", statuses = {} as Record<string, string>, others = [] as string[] } = {}) {
+function keptRender(sort: string, { width = 268, kept = [{ address: "t3", parent: "t1" }], paneless = [] as { address: string; parent: string }[], pinned = [] as string[], title = "", statuses = {} as Record<string, string>, others = [] as string[], focused = "", since = null as number | null } = {}) {
   const program = { name: "Claude", key: "claude", agent: true };
   const status = (address: string) => statuses[address] ?? "working";
-  const row = (address: string, seq: number) => ({ address, pane: `p-${address}`, tab: "tab1", space: "s1", space_name: "Project", program, title: title || `Task ${address}`, status: status(address), seq, pinned: pinned.includes(address) });
+  const row = (address: string, seq: number) => ({ address, pane: `p-${address}`, tab: "tab1", space: "s1", space_name: "Project", program, title: title || `Task ${address}`, status: status(address), seq, pinned: pinned.includes(address), focused: address === focused, since });
   const list = [row("t1", 1), ...kept.map((k, i) => row(k.address, i + 2)), ...others.map((a, i) => row(a, i + 10))];
   const live = (address: string, parent: string | null) => ({ address, parent, state: "live", status: status(address), program, labels: {} });
   const orders: string[][] = [];
   const { agents, writes } = harness([], {
     agents: () => list,
     terminals: () => [live("t1", null), ...others.map(a => live(a, null)), ...paneless.map(k => live(k.address, k.parent)), ...kept.map(k => live(k.address, k.parent))],
-    panes: () => list.map(a => ({ tab: a.tab, terminal: a.address, program, title: a.title })), focused: () => null,
+    panes: () => list.map(a => ({ tab: a.tab, terminal: a.address, program, title: a.title })), focused: () => ({ agent: focused || null }),
     spaces: () => [{ tabs: [{ id: "tab1", name: "Project", named: true }] }],
     layout: () => ({ id: "sidebar", size: { px: width } }), shared: () => sort,
     theme: () => ({}), setAgentOrder: (order: string[]) => orders.push(order),
     div: element, v_flex: element, h_flex: element, svg: element, image: element,
   });
+  const peeks: string[] = [];
+  agents.peek = (address: string) => peeks.push(address);
   const ids: string[] = [];
+  const rows: [string, number][] = [];
+  const cards: string[] = [];
+  let spins = false;
   const clicks = new Map<string, () => void>();
   const texts = new Map<string, string>();
   const tips = new Map<string, string>();
   const walk = (node: any) => {
+    if (node?.spins) spins = true;
+    if (/^(ag-(?!list|sort)|sub-|sec-|sp-|pinned)/.test(node?.id ?? "")) rows.push([node.id, node.h]);
+    if (node?.id && node.card) cards.push(node.cardId);
     if (node?.id) { ids.push(node.id); if (node.tip) tips.set(node.id, node.tip); texts.set(node.id, textOf(node)); if (node.click) clicks.set(node.id, node.click); }
     (node?.children ?? []).forEach(walk);
   };
   const root = agents.render({}).node;
   walk(root);
-  return { all: textOf(root), ids, clicks, writes, texts, tips, order: orders[orders.length - 1] };
+  return { all: textOf(root), rows, spins, cards, peeks, ids, clicks, writes, texts, tips, order: orders[orders.length - 1] };
 }
 
 for (const sort of ["priority", "grouped"]) test(`${sort}: a kept sub-agent shows once, under its parent, and its row focuses its pane`, () => {
@@ -367,7 +417,6 @@ for (const sort of ["priority", "grouped"]) test(`${sort}: a kept sub-agent unde
 });
 
 for (const sort of ["priority", "grouped"]) test(`${sort}: a kept sub-agent keeps its own row where no tree shows it`, () => {
-  expect(keptRender(sort, { width: 64 }).ids).toContain("ag-t3"); // the rail draws no trees
   const pinned = keptRender(sort, { pinned: ["t3"] });
   expect(pinned.ids).toContain("ag-t3");
   expect(pinned.texts.get("ag-t1")).toContain("Task t1");
