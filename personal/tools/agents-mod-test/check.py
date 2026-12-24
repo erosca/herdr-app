@@ -377,6 +377,7 @@ def expect(fx, reports, answers):
     check(kinds == ["think", "say"] + ["read"] * 14 + ["say"] and r.get("work", [{}])[-1].get("text") == "Half an ans" and r.get("answer") is None and r.get("live") is True
           and (r.get("request"), r.get("session"), r.get("steps"), r.get("tokens"), r.get("end")) == ("Look at the docs.", fixtures.KLIVE, 14, 1000, None),
           "a kimi run still going: its steps so far, what it is saying as a step, not as its answer", [kinds, r.get("answer"), r.get("steps"), r.get("tokens")])
+    check((r.get("model"), r.get("effort")) == ("k-label", "max"), "a log that names no model or effort: the run's labels do", [r.get("model"), r.get("effort")])
     check(r.get("work", [{}, {}])[1].get("detail") is None and r.get("work", [{}, {}])[1].get("text") == "Looking at the docs, *all* of them.",
           "what it said is kept whole, for the window to show as Markdown")
 

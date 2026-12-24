@@ -405,7 +405,7 @@ def make(root):
     }
     going = {"state": "live", "finished_ms": None, "exit_code": None, "reason": None}
     records["vm/t91"] = {**record("vm/t91", "review-live", [WRAPPER, "codex", lws, brief, report], lws, tl, now, labels={"herdr.request": files + "/live-req.md"}), **going}
-    records["t92"] = {**record("t92", "review-kimi-live", [WRAPPER, "kimi", klws, brief, report], klws, tk, now), **going}
+    records["t92"] = {**record("t92", "review-kimi-live", [WRAPPER, "kimi", klws, brief, report], klws, tk, now, labels={"herdr.model": "k-label", "herdr.effort": "max"}), **going}
     agy, more = agy_runs(root, ws, t0, now, record)
     records.update(agy)
     screens = {a: {"text": "output of %s\nline 2\n\n\n" % a, "complete": a != "t80", "how": "history"} for a in records}
