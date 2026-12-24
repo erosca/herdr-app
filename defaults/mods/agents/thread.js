@@ -1,6 +1,7 @@
 // A sub-agent's conversation: what its parent asked, what it did and what it answered,
 // round by round, from the best source each run has:
-//   1. labels its parent set: herdr.request=<file>, herdr.answer=<file>, herdr.session=<id>;
+//   1. labels its parent set: herdr.request=<file>, herdr.answer=<file>, herdr.session=<id>,
+//      herdr.model=<name> and herdr.effort=<level> (for a log that doesn't say them);
 //   2. the agent's own session log, on the machine the run was on, nothing cut:
 //      codex's ($CODEX_HOME or ~/.codex, sessions/**/rollout-<time>-<id>.jsonl[.zst]) or
 //      Kimi Code's ($KIMI_CODE_HOME or ~/.kimi-code,
@@ -24,6 +25,9 @@ const CONTEXT = /^\s*(<(?!stdin\b)[A-Za-z_][\w-]*[\s>]|# AGENTS\.md instructions
 const uniq = (xs) => [...new Set(xs.filter(Boolean))];
 const machineOf = (addr) => (addr.includes("/") ? addr.split("/")[0] : null);
 const label = (run, key) => run.labels?.[key] || null;
+// What a round ran with: as its agent's log says, else as whoever started the run labelled it
+// (Kimi Code's log stopped naming the effort in December 2026).
+const ranWith = (run, r) => ({ model: r?.model ?? label(run, "herdr.model"), effort: r?.effort ?? label(run, "herdr.effort") });
 // Session ids go into find patterns: only these shapes do.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KIMI_ID = /^session_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -925,12 +929,12 @@ export function* roundsSteps(k) {
   }
   const base = { run, transcript: term.text, cut: term.cut, session, live: false, note: null };
   if (!logged.length) {
-    return [{ ...base, ...NOTHING, note, at: run.created_ms ?? null, end: run.finished_ms ?? null,
+    return [{ ...base, ...NOTHING, ...ranWith(run), note, at: run.created_ms ?? null, end: run.finished_ms ?? null,
       request: asked ?? requestFromArgv(run.argv, agent), answer: answered }];
   }
   return logged.map((r, i) => {
     const last = i === logged.length - 1;
-    return { ...base, ...r, note: last ? note : null, end: last ? run.finished_ms ?? r.end : r.end,
+    return { ...base, ...r, ...ranWith(run, r), note: last ? note : null, end: last ? run.finished_ms ?? r.end : r.end,
       request: i === 0 && asked ? asked : r.request, answer: last && answered ? answered : r.answer };
   });
 }
@@ -984,16 +988,16 @@ export function* liveSteps(k, had = null) {
   const state = { run, asked, id, folder, rounds: logged, file: log?.file ?? null, offset: log?.offset ?? 0, text: log?.text ?? "", cut: log?.cut ?? false };
   const base = { run, transcript: null, cut: false, session: id ?? label(run, "herdr.session"), live: true, note: null };
   if (!logged.length) {
-    return { state, rounds: [{ ...base, ...NOTHING, done: false, note, at: run.created_ms ?? null, end: null,
+    return { state, rounds: [{ ...base, ...NOTHING, ...ranWith(run), done: false, note, at: run.created_ms ?? null, end: null,
       request: asked ?? requestFromArgv(run.argv, agent), answer: null }] };
   }
   return { state, rounds: logged.map((r, i) => {
     const last = i === logged.length - 1;
-    if (!last || r.done) return { ...base, ...r, note: last ? note : null, request: i === 0 && asked ? asked : r.request };
+    if (!last || r.done) return { ...base, ...r, ...ranWith(run, r), note: last ? note : null, request: i === 0 && asked ? asked : r.request };
     // Its turn isn't over: what it said last is not its answer yet. `seen`: when its
     // log was last written to.
     const work = r.answer ? [...r.work, step(r.end, "say", r.answer)] : r.work;
-    return { ...base, ...r, work, answer: null, end: null, seen: r.end, note: note ?? (log.cut ? TOO_LONG : null), request: i === 0 && asked ? asked : r.request };
+    return { ...base, ...r, ...ranWith(run, r), work, answer: null, end: null, seen: r.end, note: note ?? (log.cut ? TOO_LONG : null), request: i === 0 && asked ? asked : r.request };
   }) };
 }
 
