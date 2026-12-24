@@ -247,7 +247,7 @@
       "size": {
         "px": 268
       },
-      "min": 68,
+      "min": 64,
       "max": 480,
       "resizable": false,
       "children": [

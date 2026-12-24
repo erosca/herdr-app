@@ -33,7 +33,7 @@ function toggleSidebar() {
   if (!narrow()) setShared("sidebar.width", width);
   // Mods edited before the rail went by width still read the flag.
   setShared("sidebar.collapsed", !narrow());
-  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 68 });
+  run("layout.resize", { id: "sidebar", px: narrow() ? (shared("sidebar.width") ?? 268) : window()?.platform === "macos" ? 76 : 64 });
 }
 
 // What agents on its machine call an agent (`hc send t7g ...`): its terminal's address
@@ -144,9 +144,10 @@ const aside = (t) => mix(t.dim, t.muted, 0.6);
 const oneLine = (text) => div().min_w(0).overflow_hidden().whitespace_nowrap().text_ellipsis_middle().child(text);
 
 // The color most of a program's icon has. One drawn in the text color (`tint`) has none of its
-// own, nor has one missing here: their bar is in it too, a little dimmed.
+// own, nor has one missing here: theirs is that one, a little dimmed.
 // Kimi's is white but for a dot in Antigravity's blue: teal tells it from all the blues.
 const HUES = { claude: "#d97757", codex: "#8ab8ff", antigravity: "#3186ff", kimi: "#4dd6d0", amp: "#f34e3f", crush: "#ff6daa", kiro: "#9046ff", pig: "#48a381" };
+const hue = (t, program) => HUES[program?.key] ?? mix(t.foreground, t.chrome, 0.175);
 // A row. The one on screen stands out as the active app does in a panel, by a light fill, there
 // under the pointer too.
 function agentRow(t, on, blocked) {
@@ -600,13 +601,12 @@ export default class Agents extends View {
   // second) and beside the row, off the ones below it.
   railRow(t, { card, id, address, program, h, on, status, pic, name, when, now, go }) {
     const loud = status === "blocked" || status === "done";
-    // Four characters and the mark fit in a rail 68 wide, clear of the scrollbar, with the same
-    // margin on both sides. With no icon here, a bar at the left edge says which program it runs.
-    const cell = agentRow(t, on, status === "blocked").relative().id(id).h(h).mx(4).pl(8).pr(4).rounded(7).flex_none().items_center().justify_between().cursor_pointer()
+    // Four characters and the mark fit in a rail 64 wide, clear of the scrollbar, with the same
+    // margin on both sides. With no icon here, the ring's color says which program works.
+    const cell = agentRow(t, on, status === "blocked").id(id).h(h).mx(4).px(4).rounded(7).flex_none().items_center().justify_between().cursor_pointer()
       .on_click(go)
-      .child(div().absolute().left(0).top((h - 14) / 2).w(3).h(14).rounded(2).bg(HUES[program?.key] ?? mix(t.foreground, t.chrome, 0.175)))
       .child(this.code(t, address, 12))
-      .child(this.status(t, status));
+      .child(this.status(t, status, hue(t, program)));
     const state = [STATE[status], when ? duration(now - when) : null].filter(Boolean).join(", ");
     return HoverCard.new(`tip-${card}`).open_delay(0).close_delay(0).anchor("left_center").trigger(cell)
       .content(h_flex().px(10).py(5).gap(9).items_center().rounded(8).bg(t.popover).border(1).border_color(t.border).whitespace_nowrap()
@@ -618,10 +618,10 @@ export default class Agents extends View {
 
   // One mark per state, told apart by its shape before its colour. Idle has none, there's
   // nothing to see.
-  status(t, status) {
+  status(t, status, ring = t.working) {
     const slot = h_flex().size(14).flex_none().items_center().justify_center();
     if (status === "blocked") return slot.rounded(4).bg(t.blocked).text_size(10.5).font_bold().text_color(t.chrome).child("!");
-    if (status === "working") return slot.child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900));
+    if (status === "working") return slot.child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(ring).spin(900));
     if (status === "done") return slot.child(svg("mods/workspace-chrome/check.svg").size(14).text_color(vivid(t, "done")));
     return slot;
   }

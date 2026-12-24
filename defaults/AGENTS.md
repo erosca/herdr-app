@@ -179,8 +179,8 @@ the highlighted line shows where it will land.
   The agent on screen has a light fill.
   The top counts who needs the user and who is done; a click goes to the next one.
   The narrow rail keeps the same groups and rows at the same heights, with only the
-  codename and mark, and for the icon a bar at the left edge in its color (a dimmed text
-  color for icons without one); on hover, the icon, name and state in words, whatever the
+  codename and mark, the ring in the color of the program's icon (a dimmed text color for
+  icons without one); on hover, the icon, name and state in words, whatever the
   program (its program's name until it has one), and where no space header above says
   it (pinned, or sorted by state) "name · space · machine". A machine added by its IP
   address isn't named in this list, only its space. It gets finished ones from `hc ls --all --json`:
@@ -714,7 +714,7 @@ A small layout using the retained sidebar and tab mods:
 Sidebar on the right: swap the two children of `root`. No sidebar: set
 `"hidden": true` on `sidebar` (the user can toggle it: `ctrl-shift-b`).
 Narrower than 160px, the sidebar mods draw a compact rail; folding resizes
-`sidebar` to 68 (76 on macOS, room for the traffic lights). On macOS,
+`sidebar` to 64 (76 on macOS, room for the traffic lights). On macOS,
 the tabs also leave room for the window buttons when the sidebar is narrower.
 
 ### Layouts and mods other people made
