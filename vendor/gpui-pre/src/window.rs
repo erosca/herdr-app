@@ -1312,6 +1312,8 @@ pub struct Window {
     yielded_focus: Option<FocusId>,
     default_prevented: bool,
     mouse_position: Point<Pixels>,
+    // HERDR: the pointer left the window. `mouse_position` keeps the last place it had inside.
+    pointer_outside: bool,
     mouse_hit_test: HitTest,
     modifiers: Modifiers,
     capslock: Capslock,
@@ -2550,6 +2552,7 @@ impl Window {
             yielded_focus: None,
             default_prevented: true,
             mouse_position,
+            pointer_outside: false,
             mouse_hit_test: HitTest::default(),
             modifiers,
             capslock,
@@ -4345,7 +4348,7 @@ impl Window {
             tooltip_element = self.prepaint_tooltip(cx);
         }
 
-        self.mouse_hit_test = self.next_frame.hit_test(self.mouse_position);
+        self.mouse_hit_test = self.hit_test_pointer(&self.next_frame);
 
         // Now actually paint the elements.
         #[cfg(feature = "profiler")]
@@ -6433,6 +6436,20 @@ impl Window {
         if self.last_input_modality != old_modality {
             self.refresh();
         }
+        // HERDR: any event that says where the pointer is brings it back.
+        let was_outside = self.pointer_outside;
+        self.pointer_outside = match &event {
+            PlatformInput::MouseExited(_) | PlatformInput::FileDrop(FileDropEvent::Exited) => true,
+            PlatformInput::KeyDown(_)
+            | PlatformInput::KeyUp(_)
+            | PlatformInput::ModifiersChanged(_)
+            | PlatformInput::MousePressure(_)
+            | PlatformInput::FileDrop(FileDropEvent::Ended) => was_outside,
+            _ => false,
+        };
+        if self.pointer_outside != was_outside {
+            self.refresh();
+        }
 
         // Handlers may set this to false by calling `stop_propagation`.
         cx.propagate_event = true;
@@ -6763,8 +6780,18 @@ impl Window {
         });
     }
 
+    // HERDR: a pointer outside the window is over nothing. Testing the last place it had inside
+    // hovered that again on the next draw, right after `MouseExited` had cleared it.
+    fn hit_test_pointer(&self, frame: &Frame) -> HitTest {
+        if self.pointer_outside {
+            HitTest::default()
+        } else {
+            frame.hit_test(self.mouse_position)
+        }
+    }
+
     fn dispatch_mouse_event(&mut self, event: &dyn Any, cx: &mut App) {
-        self.mouse_hit_test = self.rendered_frame.hit_test(self.mouse_position());
+        self.mouse_hit_test = self.hit_test_pointer(&self.rendered_frame);
 
         #[cfg(any(feature = "inspector", debug_assertions))]
         if self.is_inspector_picking(cx) {

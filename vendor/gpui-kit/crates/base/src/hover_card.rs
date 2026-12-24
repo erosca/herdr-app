@@ -338,6 +338,38 @@ mod tests {
         assert!(cx.debug_bounds("hover-card-content").is_none());
     }
 
+    // HERDR: the pointer leaves the window without moving off the trigger first, and the window
+    // draws again.
+    #[gpui::test]
+    fn public_hover_card_stays_closed_once_the_pointer_left_the_window(cx: &mut TestAppContext) {
+        let delay = Duration::from_millis(100);
+        let (_, cx) = cx.add_window_view(|_, _| Harness::default());
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let settle = |cx: &mut gpui::VisualTestContext| {
+            for _ in 0..3 {
+                cx.executor().advance_clock(delay);
+                cx.run_until_parked();
+                cx.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                });
+            }
+        };
+
+        let over = point(px(10.), px(10.));
+        cx.simulate_mouse_move(over, None, gpui::Modifiers::default());
+        settle(cx);
+        assert!(cx.debug_bounds("hover-card-content").is_some());
+
+        cx.simulate_event(gpui::MouseExitEvent { position: over, ..Default::default() });
+        settle(cx);
+        assert!(cx.debug_bounds("hover-card-content").is_none());
+
+        cx.simulate_mouse_move(over, None, gpui::Modifiers::default());
+        settle(cx);
+        assert!(cx.debug_bounds("hover-card-content").is_some());
+    }
+
     #[gpui::test]
     fn public_hover_card_reports_each_open_change(cx: &mut TestAppContext) {
         let delay = Duration::from_millis(100);
