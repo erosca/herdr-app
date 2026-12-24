@@ -211,7 +211,9 @@ the highlighted line shows where it will land.
   stream-json` printed, saved to a file of the run's own, named by its label
   `herdr.events=<file>`, else `events.jsonl` beside its request or answer file,
   else `REPORT.events` of a `run-reviewer.sh agy WORKSPACE BRIEF REPORT [SESSION]`
-  command line (whose BRIEF is then its request). Without a log a round shows
+  command line (whose BRIEF is then its request). A round's model and effort
+  are the ones its log names, else the run's labels `herdr.model=<name>` and
+  `herdr.effort=<level>`. Without a log a round shows
   the request from the command line and the last 1000 lines of output, and a line
   saying why no log was found. Asking a reviewer:
   `hc run --name reviewer -- codex exec -s workspace-write -o $PWD/.review/ans-1.md "$(cat .review/req-1.md)"`;

@@ -353,6 +353,26 @@ test("a title that opens with a bracket keeps it; each agent's own prefix still 
   for (const [raw, shown] of titles) expect(clean(raw)).toBe(shown);
 });
 
+test("a round's model and effort come from its agent's log, else from the run's labels", () => {
+  const { readWire, ranWith, roundsSteps } = new Function("View", "localStorage", "props", "run", `${source}; return { readWire, ranWith, roundsSteps };`)(class {}, {}, () => ({}), () => {});
+  const labels = { "herdr.model": "k3.2-flash", "herdr.effort": "max" };
+  const wire = (...more: object[]) => [
+    { type: "turn.prompt", input: [{ type: "text", text: "Check it" }], time: 1000 }, ...more, { type: "turn.ended", reason: "completed", time: 3000 },
+  ].map((r) => JSON.stringify(r)).join("\n");
+  // Kimi Code before December 2026 logged each model request; since then its log names no effort.
+  const [older] = readWire(wire({ type: "llm.request", model: "k3.1-pro", thinkingEffort: "low", time: 2000 })).rounds;
+  const [newer] = readWire(wire()).rounds;
+  expect(ranWith({ labels }, older)).toEqual({ model: "k3.1-pro", effort: "low" });
+  expect(ranWith({ labels }, newer)).toEqual({ model: "k3.2-flash", effort: "max" });
+  expect(ranWith({ labels: {} }, newer)).toEqual({ model: null, effort: null });
+  // A run with no log at all: one round, from its labels.
+  const steps = roundsSteps({ address: "t1", argv: ["some-tool"], created_ms: 1000, finished_ms: 2000, labels });
+  let r = steps.next();
+  while (!r.done) r = steps.next({ code: 0, stdout: JSON.stringify({ text: "done", complete: true }) });
+  expect(r.value).toHaveLength(1);
+  expect(r.value[0]).toMatchObject({ model: "k3.2-flash", effort: "max", transcript: "done" });
+});
+
 test("a title's leading emoji stays, a status glyph before it goes", () => {
   const title = new Function("View", "localStorage", "props", "run", `${source}; return title;`)(class {}, {}, () => ({}), () => {});
   const row = (t: string) => title({ name: "3", named: false }, { program: { name: "claude", key: "claude" }, title: t });
