@@ -176,11 +176,11 @@ the highlighted line shows where it will land.
   terminal's address without the machine: what agents on the same machine use to
   reach it (`hc send t7g "..."`). Each state has its own mark: a "!" on a
   tinted row for blocked, a tick for done, a turning ring for working, nothing for idle.
-  The bar at a row's left edge has its program's icon color (a dimmed text color for icons
-  without one), and the agent on screen has a light fill.
+  The agent on screen has a light fill.
   The top counts who needs the user and who is done; a click goes to the next one.
   The narrow rail keeps the same groups and rows at the same heights, with only the
-  codename and mark; on hover, the icon, name and state in words, whatever the
+  codename and mark, and for the icon a bar at the left edge in its color (a dimmed text
+  color for icons without one); on hover, the icon, name and state in words, whatever the
   program (its program's name until it has one), and where no space header above says
   it (pinned, or sorted by state) "name · space · machine". A machine added by its IP
   address isn't named in this list, only its space. It gets finished ones from `hc ls --all --json`:

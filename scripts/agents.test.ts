@@ -339,7 +339,7 @@ for (const width of [268, 68]) test(`the ring turns while an agent works, and on
   expect(["working", "blocked", "done", "idle"].map(spins)).toEqual([true, false, false, false]);
 });
 
-for (const width of [268, 68]) test(`a bar in its icon's color says which program each agent runs, on screen or not ${width < 160 ? "in the rail" : "in the wide list"}`, () => {
+for (const width of [268, 68]) test(`${width < 160 ? "in the rail, a bar in its icon's color says which program each agent runs, on screen or not" : "the wide list has the icons, so no bars"}`, () => {
   const program = (key: string) => ({ name: key, key, agent: true });
   const keys = ["claude", "codex", "antigravity", "kimi", "copilot"];
   const list = keys.map((key, i) => ({ address: `t${i}`, pane: `p${i}`, tab: `t${i}`, space: "s1", space_name: "Project", program: program(key), title: key, status: "idle", seq: i, focused: i === 1 }));
@@ -358,7 +358,8 @@ for (const width of [268, 68]) test(`a bar in its icon's color says which progra
   };
   walk(agents.render({}).node);
   // Copilot's icon is drawn in the text color, so its bar is too, dimmed.
-  expect(bars).toEqual({ "ag-t0": "#d97757", "sub-t9": "#8ab8ff", "ag-t1": "#8ab8ff", "ag-t2": "#3186ff", "ag-t3": "#4dd6d0", "ag-t4": "#d5d5d5" });
+  const hues = { "ag-t0": "#d97757", "sub-t9": "#8ab8ff", "ag-t1": "#8ab8ff", "ag-t2": "#3186ff", "ag-t3": "#4dd6d0", "ag-t4": "#d5d5d5" };
+  expect(bars).toEqual(width < 160 ? hues : Object.fromEntries(Object.keys(hues).map((id) => [id, undefined])));
 });
 
 for (const width of [268, 68]) test(`a codename is the same grey in every state, and large enough to read ${width < 160 ? "in the rail" : "in the wide list"}`, () => {

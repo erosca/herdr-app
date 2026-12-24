@@ -147,12 +147,11 @@ const oneLine = (text) => div().min_w(0).overflow_hidden().whitespace_nowrap().t
 // own, nor has one missing here: their bar is in it too, a little dimmed.
 // Kimi's is white but for a dot in Antigravity's blue: teal tells it from all the blues.
 const HUES = { claude: "#d97757", codex: "#8ab8ff", antigravity: "#3186ff", kimi: "#4dd6d0", amp: "#f34e3f", crush: "#ff6daa", kiro: "#9046ff", pig: "#48a381" };
-// A row, h high, with a bar at its left edge that says which program the agent runs. The one on
-// screen stands out as the active app does in a panel, by a light fill, there under the pointer too.
-function agentRow(t, h, program, on, blocked) {
+// A row. The one on screen stands out as the active app does in a panel, by a light fill, there
+// under the pointer too.
+function agentRow(t, on, blocked) {
   const [rest, over] = on ? [t.foreground + "38", t.foreground + "47"] : blocked ? [t.blocked + "26", t.blocked + "38"] : [null, t.hover];
-  return h_flex().relative().when(Boolean(rest), (el) => el.bg(rest)).hover((s) => s.bg(over))
-    .child(div().absolute().left(0).top((h - 14) / 2).w(3).h(14).rounded(2).bg(HUES[program?.key] ?? mix(t.foreground, t.chrome, 0.175)));
+  return h_flex().when(Boolean(rest), (el) => el.bg(rest)).hover((s) => s.bg(over));
 }
 
 // The tree lines in front of a sub-row: one 13 px column per level.
@@ -576,7 +575,7 @@ export default class Agents extends View {
     const go = () => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.look(k, st, asker));
     // In the rail: whose tree this is, as a pinned sub-agent's own helpers are in two.
     if (rail) return this.railRow(t, { card: `${rail}-${k.address}`, id: `sub-${k.address}`, address: k.address, program: k.program, h: 26, on, status: st, pic, name, when, now, go });
-    return agentRow(t, 26, k.program, on, st === "blocked")
+    return agentRow(t, on, st === "blocked")
       .id(`sub-${k.address}`)
       .pl(39)
       .pr(8)
@@ -602,9 +601,10 @@ export default class Agents extends View {
   railRow(t, { card, id, address, program, h, on, status, pic, name, when, now, go }) {
     const loud = status === "blocked" || status === "done";
     // Four characters and the mark fit in a rail 68 wide, clear of the scrollbar, with the same
-    // margin on both sides.
-    const cell = agentRow(t, h, program, on, status === "blocked").id(id).h(h).mx(4).pl(8).pr(4).rounded(7).flex_none().items_center().justify_between().cursor_pointer()
+    // margin on both sides. With no icon here, a bar at the left edge says which program it runs.
+    const cell = agentRow(t, on, status === "blocked").relative().id(id).h(h).mx(4).pl(8).pr(4).rounded(7).flex_none().items_center().justify_between().cursor_pointer()
       .on_click(go)
+      .child(div().absolute().left(0).top((h - 14) / 2).w(3).h(14).rounded(2).bg(HUES[program?.key] ?? mix(t.foreground, t.chrome, 0.175)))
       .child(this.code(t, address, 12))
       .child(this.status(t, status));
     const state = [STATE[status], when ? duration(now - when) : null].filter(Boolean).join(", ");
@@ -736,7 +736,7 @@ export default class Agents extends View {
         })
         .child(svg(`mods/workspace-chrome/${isPinned ? "pin-off" : "pin"}.svg`).size(13));
       const name = ownName(a, label(a)) || a.program?.name || label(a);
-      return agentRow(t, 30, a.program, a.focused, a.status === "blocked")
+      return agentRow(t, a.focused, a.status === "blocked")
         .id(`ag-${a.address}`)
         .px(8)
         .h(30)
